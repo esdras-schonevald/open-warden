@@ -148,6 +148,77 @@ func TestApplyContextWindowDisabled(t *testing.T) {
 	}
 }
 
+func TestApplyContextWindowTrimsAToolLoopAfterTheTask(t *testing.T) {
+	messages := []any{
+		map[string]any{"role": "system", "content": "rules"},
+		map[string]any{"role": "user", "content": "task"},
+		map[string]any{
+			"role":    "assistant",
+			"content": "",
+			"tool_calls": []any{
+				map[string]any{"id": "call-1", "type": "function", "function": map[string]any{"name": "read", "arguments": "{}"}},
+			},
+		},
+		map[string]any{"role": "tool", "tool_call_id": "call-1", "content": strings.Repeat("r", 4000)},
+		map[string]any{
+			"role":    "assistant",
+			"content": "",
+			"tool_calls": []any{
+				map[string]any{"id": "call-2", "type": "function", "function": map[string]any{"name": "read", "arguments": "{}"}},
+			},
+		},
+		map[string]any{"role": "tool", "tool_call_id": "call-2", "content": strings.Repeat("s", 4000)},
+		map[string]any{"role": "assistant", "content": "done"},
+	}
+	result, err := applyContextWindow(bodyWithMessages(t, messages), registry.OpenAI, 2000, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.trimmedMessages != 2 {
+		t.Fatalf("trimmedMessages = %d, want 2 (the oldest tool pair)", result.trimmedMessages)
+	}
+	trimmed := decodeMessages(t, result.body)
+	if messageRole(trimmed[0]) != "system" {
+		t.Fatal("system prompt must be preserved")
+	}
+	if messageRole(trimmed[1]) != "user" || trimmed[1].(map[string]any)["content"] != "task" {
+		t.Fatal("the latest user task must be preserved")
+	}
+	if messageRole(trimmed[len(trimmed)-1]) != "assistant" {
+		t.Fatal("the final exchange must be preserved")
+	}
+	openCalls := 0
+	for _, message := range trimmed {
+		if hasToolCalls(message) {
+			openCalls++
+		}
+		if messageRole(message) == "tool" {
+			openCalls--
+		}
+	}
+	if openCalls < 0 {
+		t.Fatal("a tool result survived without its call")
+	}
+}
+
+func TestApplyContextWindowClampsTheOutputToThePreservedInput(t *testing.T) {
+	messages := []any{
+		map[string]any{"role": "system", "content": "rules"},
+		map[string]any{"role": "user", "content": strings.Repeat("a", 12000)},
+	}
+	result, err := applyContextWindow(bodyWithMessages(t, messages), registry.OpenAI, 4000, 16000)
+	if err != nil {
+		t.Fatalf("expected the output to be clamped instead of an error: %v", err)
+	}
+	if result.effectiveOutput <= 0 || result.effectiveOutput >= 16000 {
+		t.Fatalf("effective output = %d, want it clamped below 16000", result.effectiveOutput)
+	}
+	if result.effectiveOutput+estimateInput(result.body) != 4000 {
+		t.Fatalf("output %d + input %d should fill the 4000-token window",
+			result.effectiveOutput, estimateInput(result.body))
+	}
+}
+
 func TestApplyContextWindowSplitsInputAndOutput(t *testing.T) {
 	body := bodyWithMessages(t, []any{
 		map[string]any{"role": "system", "content": "rules"},
