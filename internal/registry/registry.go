@@ -126,7 +126,7 @@ var models = []Model{
 		Limits: config.Limits{RPM: 300, TPM: 250000}},
 	{Alias: "glm-5.3-flash", Label: "GLM-5.3 Flash", Provider: "siliconflow",
 		EngineProvider: "siliconflow", EngineModel: "zai-org/GLM-5.3-Flash",
-		Context: 200000, Price: config.Pricing{Input: 0.15, Output: 0.50},
+		Context: 1048576, Price: config.Pricing{Input: 0.15, Output: 0.50},
 		Limits: config.Limits{RPM: 600, TPM: 500000}},
 
 	// DeepSeek
