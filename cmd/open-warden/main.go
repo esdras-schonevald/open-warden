@@ -95,6 +95,7 @@ Common flags for run/agents:
       --api-key-file <file>  read the credential from a file
       --economy <mode>       token economy: off|balanced|aggressive|relaxed|generous
       --context-window <n>   hard context window in tokens (e.g. 64K, 2M)
+      --max-output <n>       hard per-request output cap in tokens (e.g. 32K)
       --no-economy           disable the economy mode
       --subagents-model <m>  model alias used by subagents
       --subagents-fallback <m>  subagent fallback model alias
@@ -138,6 +139,7 @@ type runFlags struct {
 	subFallback   string
 	reportFile    string
 	contextWindow config.Tokens
+	maxOutput     config.Tokens
 }
 
 func parseRunFlags(fs *flag.FlagSet) *runFlags {
@@ -166,6 +168,7 @@ func parseRunFlags(fs *flag.FlagSet) *runFlags {
 	fs.StringVar(&rf.subFallback, "subagents-fallback", "", "subagent fallback model alias")
 	fs.StringVar(&rf.reportFile, "report-file", "", "write the run report as JSON to this file")
 	fs.Var(&rf.contextWindow, "context-window", "hard context window in tokens (e.g. 64K, 2M)")
+	fs.Var(&rf.maxOutput, "max-output", "hard per-request output cap in tokens (e.g. 32K)")
 	return rf
 }
 
@@ -229,6 +232,13 @@ func cmdRun(args []string, multi bool) int {
 	if rf.contextWindow > 0 {
 		cfg.ContextWindow = rf.contextWindow
 	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name != "max-output" {
+			return
+		}
+		value := int(rf.maxOutput)
+		cfg.Economy.MaxOutputTokens = &value
+	})
 	if err := validateContextWindow(cfg); err != nil {
 		return fail(err)
 	}

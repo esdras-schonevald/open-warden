@@ -365,7 +365,8 @@ Economy mode adds prevention rules on top:
 | `aggressive` | stricter | 100 lines / 10 KB | keep 4k / buffer 8k |
 
 The output cap is **independent of the mode**: `economy.max_output_tokens`
-defaults to **32768**, and an explicit `0` disables the cap. The gateway
+defaults to **32768**, and an explicit `0` disables the cap. The
+`--max-output` flag overrides it per run (same K/M suffixes). The gateway
 applies it to `max_tokens`, `max_completion_tokens`, `max_output_tokens` or
 Anthropic `max_tokens`, never raising a smaller value chosen by the caller.
 
@@ -392,6 +393,7 @@ report records `context_window`, `context_trimmed_messages`,
 open-warden run --economy aggressive "Task"
 open-warden run --no-economy "Task"
 open-warden run --economy balanced --subagents-model qwen3-30b "Task"
+open-warden run --economy relaxed --context-window 128K --max-output 32K "Task"
 ```
 
 `off` disables only warden's economy policy. The engine's own defaults and any
