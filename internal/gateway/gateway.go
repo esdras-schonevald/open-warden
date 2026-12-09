@@ -31,18 +31,22 @@ type Server struct {
 	URL   string
 	Token string
 
-	providers map[string]registry.Provider
-	lim       *limiter.Limiter
-	maxWait   time.Duration
-	headroom  int
-	maxOutput int
-	maxInput  int
-	capped    int
-	truncated int
-	http      *http.Client
-	ln        net.Listener
-	srv       *http.Server
-	debug     bool
+	providers       map[string]registry.Provider
+	lim             *limiter.Limiter
+	maxWait         time.Duration
+	headroom        int
+	maxOutput       int
+	maxInput        int
+	contextWindow   int
+	capped          int
+	truncated       int
+	trimmed         int
+	trimmedTokens   int
+	effectiveOutput int
+	http            *http.Client
+	ln              net.Listener
+	srv             *http.Server
+	debug           bool
 
 	mu       sync.Mutex
 	requests int
@@ -50,10 +54,11 @@ type Server struct {
 
 // Options tunes gateway enforcement.
 type Options struct {
-	MaxWait   time.Duration
-	Headroom  int
-	MaxOutput int
-	MaxInput  int
+	MaxWait       time.Duration
+	Headroom      int
+	MaxOutput     int
+	MaxInput      int
+	ContextWindow int
 }
 
 // New starts a gateway bound to a random loopback port.
@@ -74,14 +79,15 @@ func New(providers map[string]registry.Provider, lim *limiter.Limiter, opts Opti
 		opts.Headroom = 4096
 	}
 	s := &Server{
-		URL:       "http://" + ln.Addr().String(),
-		Token:     hex.EncodeToString(raw),
-		providers: providers,
-		lim:       lim,
-		maxWait:   opts.MaxWait,
-		headroom:  opts.Headroom,
-		maxOutput: opts.MaxOutput,
-		maxInput:  opts.MaxInput,
+		URL:           "http://" + ln.Addr().String(),
+		Token:         hex.EncodeToString(raw),
+		providers:     providers,
+		lim:           lim,
+		maxWait:       opts.MaxWait,
+		headroom:      opts.Headroom,
+		maxOutput:     opts.MaxOutput,
+		maxInput:      opts.MaxInput,
+		contextWindow: opts.ContextWindow,
 		http: &http.Client{
 			Transport: &http.Transport{
 				Proxy:                 http.ProxyFromEnvironment,
@@ -120,6 +126,27 @@ func (s *Server) Capped() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.capped
+}
+
+// Trimmed reports how many messages the hard context window removed.
+func (s *Server) Trimmed() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.trimmed
+}
+
+// TrimmedTokens reports the estimated tokens removed by the hard window.
+func (s *Server) TrimmedTokens() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.trimmedTokens
+}
+
+// EffectiveOutput reports the output cap applied to the last request.
+func (s *Server) EffectiveOutput() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.effectiveOutput
 }
 
 // Truncated reports how many responses stopped because they hit the cap.
@@ -166,9 +193,24 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	if stream {
 		body = ensureStreamUsage(body, streamOpts)
 	}
-	if s.maxOutput > 0 && model != "" {
+	outputCap := s.maxOutput
+	if s.contextWindow > 0 && model != "" {
+		window, windowErr := applyContextWindow(body, prov.Protocol, s.contextWindow, s.maxOutput)
+		if windowErr != nil {
+			writeError(w, http.StatusRequestEntityTooLarge, "context_overflow", windowErr.Error())
+			return
+		}
+		body = window.body
+		outputCap = window.effectiveOutput
+		s.mu.Lock()
+		s.trimmed += window.trimmedMessages
+		s.trimmedTokens += window.trimmedTokens
+		s.effectiveOutput = window.effectiveOutput
+		s.mu.Unlock()
+	}
+	if outputCap > 0 && model != "" {
 		var capped bool
-		body, capped = applyOutputCap(body, r.URL.Path, prov.Protocol, s.maxOutput)
+		body, capped = applyOutputCap(body, r.URL.Path, prov.Protocol, outputCap)
 		if capped {
 			s.mu.Lock()
 			s.capped++

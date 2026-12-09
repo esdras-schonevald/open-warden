@@ -356,16 +356,37 @@ Users can only choose the subagent model and fallback.
 
 Economy mode adds prevention rules on top:
 
-| Mode | Prompt rules | Tool output | Compaction | Output cap |
-|---|---|---|---|---|
-| `off` | none | engine default | engine default | none |
-| `balanced` | selective reads, summaries, artifacts | 200 lines / 20 KB | keep 8k / buffer 12k | 32768 |
-| `aggressive` | stricter | 100 lines / 10 KB | keep 4k / buffer 8k | 16384 |
+| Mode | Prompt rules | Tool output | Compaction |
+|---|---|---|---|
+| `off` | none | engine default | engine default |
+| `balanced` (default) | selective reads, summaries, artifacts | 200 lines / 20 KB | keep 8k / buffer 16k |
+| `relaxed` | selective reads, summaries, artifacts | 200 lines / 20 KB | keep 16k / buffer 32k |
+| `generous` | selective reads, summaries, artifacts | 200 lines / 20 KB | keep 32k / buffer 64k |
+| `aggressive` | stricter | 100 lines / 10 KB | keep 4k / buffer 8k |
 
-The output cap is applied by the gateway to `max_tokens`,
-`max_completion_tokens`, `max_output_tokens` or Anthropic `max_tokens`,
-never raising a smaller value chosen by the caller. Requests that exceed the
-model context are rejected before reaching the provider.
+The output cap is **independent of the mode**: `economy.max_output_tokens`
+defaults to **32768**, and an explicit `0` disables the cap. The gateway
+applies it to `max_tokens`, `max_completion_tokens`, `max_output_tokens` or
+Anthropic `max_tokens`, never raising a smaller value chosen by the caller.
+
+### Hard context window
+
+`context_window` sets a hard input+output budget in tokens (plain number,
+`64K` or `2M`; K = 1000, M = 1000000):
+
+```yaml
+context_window: 64K
+```
+
+The gateway trims the oldest user/assistant messages until the request fits,
+removing tool calls and their results together. The system prompt and the
+current turn are always preserved; a single message or the system prompt that
+does not fit is an error (HTTP 413, `context_overflow`). The effective output
+is `min(max_output_tokens, window - system - min_input)`; the output cap is a
+ceiling, so a window smaller than the configured output clamps the response.
+The window must not exceed the model context (validated at startup), and the
+report records `context_window`, `context_trimmed_messages`,
+`context_trimmed_tokens` and `context_effective_output`.
 
 ```bash
 open-warden run --economy aggressive "Task"
