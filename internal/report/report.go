@@ -41,6 +41,10 @@ type Run struct {
 	OutputCapApplied  int             `json:"output_cap_applied"`
 	OutputCapTokens   int             `json:"output_cap_tokens,omitempty"`
 	OutputTruncated   int             `json:"output_truncated"`
+	ContextWindow     int             `json:"context_window,omitempty"`
+	ContextTrimmed    int             `json:"context_trimmed_messages,omitempty"`
+	ContextTrimmedTok int             `json:"context_trimmed_tokens,omitempty"`
+	ContextOutputCap  int             `json:"context_effective_output,omitempty"`
 	Output            string          `json:"output"`
 	ErrorDetail       string          `json:"error,omitempty"`
 }
@@ -98,6 +102,14 @@ func (r *Run) Text() string {
 	}
 	if r.RateWaits > 0 {
 		fmt.Fprintf(&b, "rate-limit waits: %d\n", r.RateWaits)
+	}
+	if r.ContextWindow > 0 {
+		fmt.Fprintf(&b, "context: window=%d trimmed_messages=%d trimmed_tokens=%d effective_output=%d\n",
+			r.ContextWindow, r.ContextTrimmed, r.ContextTrimmedTok, r.ContextOutputCap)
+	}
+	if r.OutputCapApplied > 0 || r.OutputTruncated > 0 {
+		fmt.Fprintf(&b, "output: cap=%d applied=%d truncated=%d\n",
+			r.OutputCapTokens, r.OutputCapApplied, r.OutputTruncated)
 	}
 	fmt.Fprintf(&b, "duration: %.1fs\n", r.DurationSec)
 	if r.ErrorDetail != "" {

@@ -43,12 +43,15 @@ subagents:
 # Token economy. The fixed delegation policy is always active; economy adds
 # prevention rules and context/output safeguards.
 economy:
-  mode: balanced   # off | balanced | aggressive
+  mode: balanced   # off | balanced | relaxed | generous | aggressive
   # Optional explicit overrides (defaults come from the mode):
   # tool_output: {max_lines: 200, max_bytes: 20480}
-  # compaction: {auto: true, keep_tokens: 8000, buffer: 12000}
-  # max_output_tokens: 32768
+  # compaction: {auto: true, keep_tokens: 8000, buffer: 16000}
+  # max_output_tokens: 32768   # hard cap; 0 disables it
   # max_input_tokens: 0
+
+# Hard input+output budget in tokens. Accepts 64K/2M suffixes.
+# context_window: 64K
 
 run:
   timeout: 30m

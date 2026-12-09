@@ -48,19 +48,30 @@ func TestEconomyDefaults(t *testing.T) {
 		t.Fatalf("balanced mode not applied: %+v", balanced)
 	}
 	if balanced.ToolOutput.MaxLines != 200 || balanced.Compaction.KeepTokens != 8000 ||
-		balanced.MaxOutputTokens == nil || *balanced.MaxOutputTokens != 32768 {
+		balanced.Compaction.Buffer != 16000 ||
+		balanced.MaxOutputTokens == nil || *balanced.MaxOutputTokens != DefaultMaxOutputTokens {
 		t.Fatalf("balanced defaults wrong: %+v", balanced)
 	}
 	agg := &Economy{Mode: "aggressive"}
 	agg.Defaults()
 	if agg.ToolOutput.MaxLines != 100 || agg.Compaction.KeepTokens != 4000 ||
-		*agg.MaxOutputTokens != 16384 {
+		*agg.MaxOutputTokens != DefaultMaxOutputTokens {
 		t.Fatalf("aggressive defaults wrong: %+v", agg)
+	}
+	relaxed := &Economy{Mode: "relaxed"}
+	relaxed.Defaults()
+	if relaxed.Compaction.KeepTokens != 16000 || relaxed.Compaction.Buffer != 32000 {
+		t.Fatalf("relaxed defaults wrong: %+v", relaxed)
+	}
+	generous := &Economy{Mode: "generous"}
+	generous.Defaults()
+	if generous.Compaction.KeepTokens != 32000 || generous.Compaction.Buffer != 64000 {
+		t.Fatalf("generous defaults wrong: %+v", generous)
 	}
 	off := &Economy{Mode: "off"}
 	off.Defaults()
-	if off.On() || off.OutputCap() != 0 || off.ToolOutput != nil {
-		t.Fatalf("off should not apply defaults: %+v", off)
+	if off.On() || off.OutputCap() != DefaultMaxOutputTokens || off.ToolOutput != nil {
+		t.Fatalf("off should keep the hard output default: %+v", off)
 	}
 	custom := 0
 	zero := &Economy{Mode: "balanced", MaxOutputTokens: &custom}
@@ -78,5 +89,33 @@ func TestEconomyValidate(t *testing.T) {
 	c.Economy.Mode = "off"
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
+	}
+	for _, mode := range []string{"balanced", "aggressive", "relaxed", "generous"} {
+		c.Economy.Mode = mode
+		if err := c.Validate(); err != nil {
+			t.Fatalf("mode %s should validate: %v", mode, err)
+		}
+	}
+}
+
+func TestParseTokens(t *testing.T) {
+	cases := map[string]Tokens{
+		"64000": 64000,
+		"64K":   64000,
+		"64k":   64000,
+		"2M":    2000000,
+		"2048":  2048,
+		"0":     0,
+	}
+	for input, want := range cases {
+		got, err := ParseTokens(input)
+		if err != nil || got != want {
+			t.Fatalf("ParseTokens(%q) = %d, %v; want %d", input, got, err, want)
+		}
+	}
+	for _, invalid := range []string{"-1", "abc", "1G"} {
+		if _, err := ParseTokens(invalid); err == nil {
+			t.Fatalf("ParseTokens(%q) should fail", invalid)
+		}
 	}
 }

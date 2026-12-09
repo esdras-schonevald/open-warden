@@ -104,7 +104,7 @@ type Media struct {
 
 // Economy is the application-defined token economy policy.
 type Economy struct {
-	Mode            string      `yaml:"mode"` // off | balanced | aggressive
+	Mode            string      `yaml:"mode"` // off | balanced | aggressive | relaxed | generous
 	ToolOutput      *ToolOutput `yaml:"tool_output"`
 	Compaction      *Compaction `yaml:"compaction"`
 	Media           *Media      `yaml:"media"`
@@ -115,10 +115,14 @@ type Economy struct {
 // On reports whether the economy mode is active.
 func (e *Economy) On() bool { return e.Mode != "" && e.Mode != "off" }
 
+// DefaultMaxOutputTokens is the hard per-request output cap used when the
+// configuration does not set one. A zero value disables the cap explicitly.
+const DefaultMaxOutputTokens = 32768
+
 // OutputCap returns the per-request output token cap (0 = none).
 func (e *Economy) OutputCap() int {
-	if !e.On() || e.MaxOutputTokens == nil {
-		return 0
+	if e.MaxOutputTokens == nil {
+		return DefaultMaxOutputTokens
 	}
 	return *e.MaxOutputTokens
 }
@@ -144,18 +148,19 @@ func (r RunOptions) Auto() bool { return r.AutoApprove == nil || *r.AutoApprove 
 
 // Config is the top-level warden configuration.
 type Config struct {
-	EngineBin   string         `yaml:"engine_bin"`
-	Model       string         `yaml:"model"`
-	Fallbacks   []string       `yaml:"fallbacks"`
-	Budget      float64        `yaml:"budget"`
-	MaxParallel int            `yaml:"max_parallel"`
-	Fallback    FallbackPolicy `yaml:"fallback"`
-	Prompt      Prompt         `yaml:"prompt"`
-	Subagents   Subagents      `yaml:"subagents"`
-	Run         RunOptions     `yaml:"run"`
-	Economy     Economy        `yaml:"economy"`
-	StateFile   string         `yaml:"state_file"`
-	Instruction string         `yaml:"-"`
+	EngineBin     string         `yaml:"engine_bin"`
+	Model         string         `yaml:"model"`
+	Fallbacks     []string       `yaml:"fallbacks"`
+	Budget        float64        `yaml:"budget"`
+	MaxParallel   int            `yaml:"max_parallel"`
+	Fallback      FallbackPolicy `yaml:"fallback"`
+	Prompt        Prompt         `yaml:"prompt"`
+	Subagents     Subagents      `yaml:"subagents"`
+	Run           RunOptions     `yaml:"run"`
+	Economy       Economy        `yaml:"economy"`
+	ContextWindow Tokens         `yaml:"context_window"`
+	StateFile     string         `yaml:"state_file"`
+	Instruction   string         `yaml:"-"`
 }
 
 // FallbackPolicy lists triggers handled by the fallback chain.
@@ -233,9 +238,15 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("config: model is required")
 	}
 	switch c.Economy.Mode {
-	case "off", "balanced", "aggressive":
+	case "off", "balanced", "aggressive", "relaxed", "generous":
 	default:
-		return fmt.Errorf("config: economy.mode must be off, balanced or aggressive")
+		return fmt.Errorf("config: economy.mode must be off, balanced, aggressive, relaxed or generous")
+	}
+	if c.ContextWindow < 0 {
+		return fmt.Errorf("config: context_window must not be negative")
+	}
+	if c.Economy.MaxOutputTokens != nil && *c.Economy.MaxOutputTokens < 0 {
+		return fmt.Errorf("config: economy.max_output_tokens must not be negative")
 	}
 	return nil
 }
@@ -245,6 +256,10 @@ func (c *Config) Validate() error {
 func (e *Economy) Defaults() {
 	if e.Mode == "" {
 		e.Mode = "balanced"
+	}
+	if e.MaxOutputTokens == nil {
+		v := DefaultMaxOutputTokens
+		e.MaxOutputTokens = &v
 	}
 	if e.Mode == "off" {
 		return
@@ -257,21 +272,19 @@ func (e *Economy) Defaults() {
 		}
 	}
 	if e.Compaction == nil {
-		if e.Mode == "aggressive" {
+		switch e.Mode {
+		case "aggressive":
 			e.Compaction = &Compaction{Auto: true, KeepTokens: 4000, Buffer: 8000}
-		} else {
-			e.Compaction = &Compaction{Auto: true, KeepTokens: 8000, Buffer: 12000}
+		case "relaxed":
+			e.Compaction = &Compaction{Auto: true, KeepTokens: 16000, Buffer: 32000}
+		case "generous":
+			e.Compaction = &Compaction{Auto: true, KeepTokens: 32000, Buffer: 64000}
+		default:
+			e.Compaction = &Compaction{Auto: true, KeepTokens: 8000, Buffer: 16000}
 		}
 	}
 	if e.Media == nil {
 		e.Media = &Media{ImageResize: true, MaxWidth: 1000, MaxHeight: 1000}
-	}
-	if e.MaxOutputTokens == nil {
-		v := 32768
-		if e.Mode == "aggressive" {
-			v = 16384
-		}
-		e.MaxOutputTokens = &v
 	}
 }
 

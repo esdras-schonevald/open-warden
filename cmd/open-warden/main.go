@@ -93,7 +93,8 @@ Common flags for run/agents:
       --base-url <url>       one-off OpenAI-compatible endpoint (requires -m)
       --api-key <key>        override the provider credential
       --api-key-file <file>  read the credential from a file
-      --economy <mode>       token economy: off|balanced|aggressive
+      --economy <mode>       token economy: off|balanced|aggressive|relaxed|generous
+      --context-window <n>   hard context window in tokens (e.g. 64K, 2M)
       --no-economy           disable the economy mode
       --subagents-model <m>  model alias used by subagents
       --subagents-fallback <m>  subagent fallback model alias
@@ -118,24 +119,25 @@ Examples:
 }
 
 type runFlags struct {
-	config      string
-	agent       string
-	model       string
-	fallback    string
-	budget      float64
-	workdir     string
-	promptFile  string
-	jsonOut     bool
-	quiet       bool
-	timeout     time.Duration
-	baseURL     string
-	apiKey      string
-	apiKeyFile  string
-	economy     string
-	noEconomy   bool
-	subModel    string
-	subFallback string
-	reportFile  string
+	config        string
+	agent         string
+	model         string
+	fallback      string
+	budget        float64
+	workdir       string
+	promptFile    string
+	jsonOut       bool
+	quiet         bool
+	timeout       time.Duration
+	baseURL       string
+	apiKey        string
+	apiKeyFile    string
+	economy       string
+	noEconomy     bool
+	subModel      string
+	subFallback   string
+	reportFile    string
+	contextWindow config.Tokens
 }
 
 func parseRunFlags(fs *flag.FlagSet) *runFlags {
@@ -158,11 +160,12 @@ func parseRunFlags(fs *flag.FlagSet) *runFlags {
 	fs.StringVar(&rf.baseURL, "base-url", "", "one-off OpenAI-compatible endpoint")
 	fs.StringVar(&rf.apiKey, "api-key", "", "API key override (or WARDEN_API_KEY)")
 	fs.StringVar(&rf.apiKeyFile, "api-key-file", "", "read API key from file")
-	fs.StringVar(&rf.economy, "economy", "", "economy mode: off|balanced|aggressive")
+	fs.StringVar(&rf.economy, "economy", "", "economy mode: off|balanced|aggressive|relaxed|generous")
 	fs.BoolVar(&rf.noEconomy, "no-economy", false, "disable economy mode")
 	fs.StringVar(&rf.subModel, "subagents-model", "", "model alias used by subagents")
 	fs.StringVar(&rf.subFallback, "subagents-fallback", "", "subagent fallback model alias")
 	fs.StringVar(&rf.reportFile, "report-file", "", "write the run report as JSON to this file")
+	fs.Var(&rf.contextWindow, "context-window", "hard context window in tokens (e.g. 64K, 2M)")
 	return rf
 }
 
@@ -216,12 +219,18 @@ func cmdRun(args []string, multi bool) int {
 		cfg.Economy.Mode = "off"
 	} else if rf.economy != "" {
 		switch rf.economy {
-		case "off", "balanced", "aggressive":
+		case "off", "balanced", "aggressive", "relaxed", "generous":
 		default:
-			return fail(fmt.Errorf("invalid --economy mode %q (use off, balanced or aggressive)", rf.economy))
+			return fail(fmt.Errorf("invalid --economy mode %q (use off, balanced, aggressive, relaxed or generous)", rf.economy))
 		}
 		cfg.Economy = config.Economy{Mode: rf.economy}
 		cfg.Economy.Defaults()
+	}
+	if rf.contextWindow > 0 {
+		cfg.ContextWindow = rf.contextWindow
+	}
+	if err := validateContextWindow(cfg); err != nil {
+		return fail(err)
 	}
 	prompt, err := readPrompt(fs.Args(), rf.promptFile)
 	if err != nil {
@@ -275,10 +284,11 @@ func cmdRun(args []string, multi bool) int {
 		}
 	}
 	gw, err := gateway.New(providers, runner.Lim, gateway.Options{
-		MaxWait:   20 * time.Second,
-		Headroom:  cfg.Run.OutputHeadroom,
-		MaxOutput: cfg.Economy.OutputCap(),
-		MaxInput:  cfg.Economy.MaxInputTokens,
+		MaxWait:       20 * time.Second,
+		Headroom:      cfg.Run.OutputHeadroom,
+		MaxOutput:     cfg.Economy.OutputCap(),
+		MaxInput:      cfg.Economy.MaxInputTokens,
+		ContextWindow: int(cfg.ContextWindow),
 	})
 	if err != nil {
 		return fail(err)
@@ -301,11 +311,16 @@ func cmdRun(args []string, multi bool) int {
 
 	if !multi {
 		cappedBefore, truncatedBefore := gw.Capped(), gw.Truncated()
+		trimmedBefore, trimmedTokensBefore := gw.Trimmed(), gw.TrimmedTokens()
 		rep, err := runner.Run(ctx, opts)
 		if rep != nil {
 			rep.OutputCapApplied = gw.Capped() - cappedBefore
 			rep.OutputCapTokens = cfg.Economy.OutputCap()
 			rep.OutputTruncated = gw.Truncated() - truncatedBefore
+			rep.ContextWindow = int(cfg.ContextWindow)
+			rep.ContextTrimmed = gw.Trimmed() - trimmedBefore
+			rep.ContextTrimmedTok = gw.TrimmedTokens() - trimmedTokensBefore
+			rep.ContextOutputCap = gw.EffectiveOutput()
 		}
 		if rf.reportFile != "" && rep != nil {
 			if werr := writeReport(rf.reportFile, rep); werr != nil {
@@ -578,6 +593,9 @@ func cmdValidate(args []string) int {
 	if !cfg.HasModel() {
 		return fail(fmt.Errorf("no model configured: set model in config"))
 	}
+	if err := validateContextWindow(cfg); err != nil {
+		return fail(err)
+	}
 	fmt.Printf("config: %s\n", coalesce(cfgPath, "defaults"))
 	fmt.Printf("model:  %s\n", cfg.Model)
 	fmt.Printf("fallbacks: %s\n", strings.Join(cfg.Fallbacks, " -> "))
@@ -590,13 +608,27 @@ func cmdValidate(args []string) int {
 			name, l.RPM, l.TPM, l.RPD, l.TPD, p.Input, p.Output)
 	}
 	fmt.Printf("subagents: model=%s fallback=%s\n", coalesce(cfg.Subagents.Model, "-"), coalesce(cfg.Subagents.FallbackModel, "-"))
-	fmt.Printf("economy: mode=%s output_cap=%d input_cap=%d\n",
-		cfg.Economy.Mode, cfg.Economy.OutputCap(), cfg.Economy.MaxInputTokens)
+	fmt.Printf("economy: mode=%s output_cap=%d input_cap=%d context_window=%d\n",
+		cfg.Economy.Mode, cfg.Economy.OutputCap(), cfg.Economy.MaxInputTokens, cfg.ContextWindow)
 	fmt.Printf("gateway: always on (free-tier direct)\n")
 	fmt.Printf("registry: %d providers, %d models\n", len(registry.Providers()), len(registry.Models()))
 	agents := (&warden.Runner{Cfg: cfg}).AgentNames("")
 	fmt.Printf("agents: %s\n", strings.Join(agents, ", "))
 	return 0
+}
+
+func validateContextWindow(cfg *config.Config) error {
+	if cfg.ContextWindow <= 0 {
+		return nil
+	}
+	model, ok := registry.Resolve(cfg.Model)
+	if !ok {
+		return nil
+	}
+	if context := registry.ContextFor(model.Ref()); context > 0 && int(cfg.ContextWindow) > context {
+		return fmt.Errorf("context_window %d exceeds the model context %d", cfg.ContextWindow, context)
+	}
+	return nil
 }
 
 func resolveModelRef(name string) string {
