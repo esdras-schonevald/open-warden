@@ -125,6 +125,9 @@ func TestFreeTierRefsAndVariants(t *testing.T) {
 	if _, ok := ModelForRef("free-tier/glm-5.3-flash#max"); !ok {
 		t.Fatal("ModelForRef should resolve free-tier refs with variants")
 	}
+	if got := ContextFor("siliconflow/zai-org/GLM-5.3-Flash"); got != 1048576 {
+		t.Fatalf("GLM-5.3 Flash context = %d, want 1048576", got)
+	}
 	if got := EngineRef("siliconflow/zai-org/GLM-5.3-Flash#high"); got != "siliconflow/zai-org/GLM-5.3-Flash#high" {
 		t.Fatalf("paid engine ref: %s", got)
 	}
