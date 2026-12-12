@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 
 	"github.com/esdras-schonevald/open-warden/internal/config"
+	"github.com/esdras-schonevald/open-warden/internal/economy"
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
@@ -20,7 +21,7 @@ func testModel(t *testing.T) *Model {
 	m := &Model{
 		opts: Options{
 			Cfg:     &config.Config{Model: "qwen-coder-30b"},
-			Version: "0.9.1",
+			Version: "0.10.0",
 			Logo:    true,
 			Warden:  warden.Options{Workdir: "/workspace"},
 		},
@@ -42,7 +43,7 @@ func testModel(t *testing.T) *Model {
 func TestViewSplashAndLogo(t *testing.T) {
 	m := testModel(t)
 	view := m.View()
-	if !strings.Contains(view, "open-warden v0.9.1") {
+	if !strings.Contains(view, "open-warden v0.10.0") {
 		t.Fatalf("version missing from splash: %q", view)
 	}
 	if !strings.Contains(view, "█████") {
@@ -118,6 +119,26 @@ func TestEventToolLifecycle(t *testing.T) {
 	view := m.View()
 	if !strings.Contains(view, "⚙ shell") || !strings.Contains(view, "shell done") {
 		t.Fatalf("tool card or text missing: %q", view)
+	}
+}
+
+func TestContextCommand(t *testing.T) {
+	m := testModel(t)
+	state := t.TempDir() + "/state.json"
+	m.opts.Cfg.StateFile = state
+	dir := economy.ContextDir(state)
+	if _, err := economy.StoreOutput(dir, "shell", "go test ./...", "big output", economy.ModeBalanced, true, false); err != nil {
+		t.Fatal(err)
+	}
+	m.command("/context")
+	found := false
+	for _, msg := range m.messages {
+		if msg.role == roleNotice && strings.Contains(msg.text, "compacted tool outputs") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("context notice missing: %+v", m.messages)
 	}
 }
 

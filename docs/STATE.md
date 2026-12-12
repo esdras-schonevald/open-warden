@@ -1,10 +1,10 @@
 # Project state
 
-Last updated: 2026-12-12 (0.9.1 native token economy).
+Last updated: 2026-12-12 (0.10.0 context store v2).
 
 ## Current version
 
-`0.9.1` (the repository tags up to `v0.8.3`; 0.9.x is the next minor line).
+`0.10.0` (the repository tags up to `v0.8.3`; 0.10.x is the next minor line).
 
 ## Delivered
 
@@ -52,6 +52,21 @@ Last updated: 2026-12-12 (0.9.1 native token economy).
 - Tests: economy filter/body unit tests, gateway compaction test, config
   defaults/validation.
 
+### 0.10.0 — context store v2
+
+- JSONL metadata index (`<state dir>/context/index.jsonl`) recording time, tool,
+  command, absolute path, original bytes/lines and compaction mode for every
+  reversible side file. Appends are serialized; duplicate outputs do not grow
+  the index.
+- `open-warden context [--last N] [--json] [--state file]` lists compacted tool
+  outputs.
+- TUI `/context` shows the most recent entries with size and path.
+- Fixed delegation policy now instructs the agent to use the `[warden] full
+  output:` path with its existing tools and to delegate high-volume log triage
+  and exploration to a subagent.
+- Recall MCP remains optional/deferred; the index plus the existing tools covers
+  current recall needs.
+
 ## Verification
 
 - `go test ./...` and `go vet ./...` pass.
@@ -68,6 +83,8 @@ Last updated: 2026-12-12 (0.9.1 native token economy).
 - End-to-end compaction with the pinned 2.0.29 engine and a fake provider:
   a 300-line `go test`-like output went from 4,947 to 269 bytes (~1,169 tokens
   saved), with one `0600` side file and populated report fields.
+- Context store: index/read/append tests, `open-warden context` text/JSON smoke
+  test, TUI `/context` test.
 
 ## Known limitations
 
@@ -80,14 +97,14 @@ Last updated: 2026-12-12 (0.9.1 native token economy).
 - `run` still leaves engine sessions in the engine database (existing
   behaviour). GC/retention is milestone 0.10.1.
 - Input compaction is deterministic and conservative, but it is still lossy at
-  the provider boundary; the side file is the source of truth for recall. The
-  side-file retention policy is milestone 0.10.1.
+  the provider boundary; the side file is the source of truth for recall.
+- The context index and side files have no automatic retention yet; that is
+  milestone 0.10.1. The recall MCP is optional and not implemented.
 - Image generation is disabled by default and not implemented; milestone 0.11.1.
 - Playwright is not bundled; only an optional MCP connection is planned.
 
 ## Next
 
-0.10.0 — context store v2: optional metadata index + recall MCP, and a stronger
-subagent delegation policy for high-volume output. Then 0.10.1 retention/GC,
-0.11.0 engine upgrade + contract suite and 0.11.1 image generation. See
-`docs/ROADMAP.md`.
+0.10.1 — retention/GC: `open-warden gc`, disk/session report in `doctor` and
+log/transcript caps. Then 0.11.0 engine upgrade + contract suite and 0.11.1
+image generation. See `docs/ROADMAP.md`.

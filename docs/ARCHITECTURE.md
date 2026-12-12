@@ -89,8 +89,9 @@ Input compaction (0.9.1) runs in the **gateway**, before the provider request:
 2. Remove ANSI, minify valid JSON losslessly, apply command-aware summaries and
    bounded head/tail rules.
 3. Store summarized/truncated originals in a side file under the warden state
-   directory (`<state dir>/context/`, `0600`) and send the model a bounded
-   summary plus the absolute path for recall.
+   directory (`<state dir>/context/`, `0600`), append a metadata entry to
+   `index.jsonl`, and send the model a bounded summary plus the absolute path
+   for recall.
 4. Record bytes before/after and estimated tokens saved in gateway stats and the
    run report; the TUI shows a COMPRESSION section.
 
@@ -103,7 +104,9 @@ Compaction is deterministic so repeated requests keep a stable prefix. Modes are
   merged across processes).
 - Engine database (`XDG_DATA_HOME/opencode/opencode.db`): per-session tokens,
   cost and messages; read-only access from warden.
-- `<state dir>/context/`: side files for reversible tool-output compaction.
+- `<state dir>/context/`: side files for reversible tool-output compaction and
+  `index.jsonl`, a metadata index consumed by `open-warden context` and the TUI
+  `/context` command. The recall MCP is optional and deferred.
 - Temporary scoped engine configs: created with `0600` per run/session and
   removed on exit.
 

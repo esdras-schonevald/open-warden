@@ -36,5 +36,14 @@ large test generation, bulk analysis, summarization of large outputs.
 - Use parallel subagents only for independent work.
 - Verify the result yourself before accepting it. You own the final output.
 
+## Compacted tool output
+
+Tool results may be summarized before they reach you. When a result contains a
+line like `[warden] full output: /path/to/file`, the omitted detail is available
+in that file. Use `read`, `grep` or `shell` on the path when you need the
+specific lines instead of re-running a noisy command. Prefer delegating
+high-volume exploration, log triage and bulk file reads to a subagent so the
+primary context receives the conclusion, not the raw output.
+
 Do not delegate communication or final output. Subagents work for you; they do
 not replace your judgment.

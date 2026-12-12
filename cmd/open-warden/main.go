@@ -21,6 +21,7 @@ import (
 	"github.com/mattn/go-isatty"
 
 	"github.com/esdras-schonevald/open-warden/internal/config"
+	"github.com/esdras-schonevald/open-warden/internal/economy"
 	"github.com/esdras-schonevald/open-warden/internal/gateway"
 	"github.com/esdras-schonevald/open-warden/internal/registry"
 	"github.com/esdras-schonevald/open-warden/internal/report"
@@ -30,7 +31,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
-var version = "0.9.1"
+var version = "0.10.0"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -55,6 +56,8 @@ func run(args []string) int {
 		code = cmdTUI(rest)
 	case "report":
 		code = cmdReport(rest)
+	case "context":
+		code = cmdContext(rest)
 	case "validate":
 		code = cmdValidate(rest)
 	case "models":
@@ -87,6 +90,7 @@ Usage:
   open-warden providers             Show provider credentials status
   open-warden doctor                Check engine, credentials and state
   open-warden report                Show token/cost report from run history
+  open-warden context               List compacted tool outputs (side files)
   open-warden validate              Validate configuration and show effective policy
   open-warden help [command]        Show help
   open-warden version
@@ -370,10 +374,6 @@ func setupGateway(cfg *config.Config, runner *warden.Runner) (*gateway.Server, e
 			Env: []string{"WARDEN_CUSTOM_API_KEY"}, Protocol: registry.OpenAI,
 		}
 	}
-	storeDir := ""
-	if cfg.StateFile != "" {
-		storeDir = filepath.Join(filepath.Dir(cfg.StateFile), "context")
-	}
 	gw, err := gateway.New(providers, runner.Lim, gateway.Options{
 		MaxWait:       20 * time.Second,
 		Headroom:      cfg.Run.OutputHeadroom,
@@ -381,7 +381,7 @@ func setupGateway(cfg *config.Config, runner *warden.Runner) (*gateway.Server, e
 		MaxInput:      cfg.Economy.MaxInputTokens,
 		ContextWindow: int(cfg.ContextWindow),
 		Compaction:    cfg.Economy.InputCompaction,
-		StoreDir:      storeDir,
+		StoreDir:      economy.ContextDir(cfg.StateFile),
 	})
 	if err != nil {
 		return nil, err
@@ -774,6 +774,76 @@ func short(id string) string {
 		return id[:20]
 	}
 	return id
+}
+
+func cmdContext(args []string) int {
+	fs := flag.NewFlagSet("context", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fs.Usage = usageText
+	var cfgPath, statePath string
+	var asJSON bool
+	var last int
+	fs.StringVar(&cfgPath, "config", "", "configuration file")
+	fs.StringVar(&cfgPath, "c", "", "configuration file")
+	fs.StringVar(&statePath, "state", "", "state file")
+	fs.BoolVar(&asJSON, "json", false, "JSON output")
+	fs.IntVar(&last, "last", 20, "number of recent entries")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if statePath == "" {
+		cfg, err := loadConfig(cfgPath, "unused", 0)
+		if err == nil {
+			statePath = cfg.StateFile
+		} else {
+			c := &config.Config{}
+			c.Defaults()
+			statePath = c.StateFile
+		}
+	}
+	dir := economy.ContextDir(statePath)
+	entries, err := economy.LastEntries(dir, last)
+	if err != nil {
+		return fail(err)
+	}
+	if asJSON {
+		raw, _ := json.MarshalIndent(entries, "", "  ")
+		fmt.Println(string(raw))
+		return 0
+	}
+	if len(entries) == 0 {
+		fmt.Println("no compacted tool outputs recorded")
+		return 0
+	}
+	fmt.Printf("%-19s %-8s %9s %7s  %s\n", "TIME", "TOOL", "BYTES", "LINES", "COMMAND / PATH")
+	for _, e := range entries {
+		when := e.Time
+		if t, err := time.Parse(time.RFC3339, e.Time); err == nil {
+			when = t.Local().Format("2006-01-02 15:04:05")
+		}
+		what := e.Command
+		if what == "" {
+			what = e.Path
+		}
+		fmt.Printf("%-19s %-8s %9d %7d  %s\n", when, e.Tool, e.Bytes, e.Lines, cutText(what, 60))
+		if e.Command != "" {
+			fmt.Printf("%62s%s\n", "", cutText(e.Path, 80))
+		}
+	}
+	fmt.Printf("\n%d entr(y/ies) in %s\n", len(entries), dir)
+	return 0
+}
+
+func cutText(s string, n int) string {
+	s = strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
 }
 
 func cmdValidate(args []string) int {

@@ -10,12 +10,8 @@ package economy
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -129,7 +125,7 @@ func Filter(tool string, args map[string]any, output string, opts Options) (stri
 		}
 		if meta.Summarized || meta.Truncated {
 			if opts.StoreDir != "" {
-				if path, err := storeOutput(opts.StoreDir, tool, command, output); err == nil {
+				if path, err := StoreOutput(opts.StoreDir, tool, command, output, opts.Mode, meta.Summarized, meta.Truncated); err == nil {
 					meta.Stored = path
 				}
 			}
@@ -434,7 +430,11 @@ func countLines(s string) int {
 	if s == "" {
 		return 0
 	}
-	return strings.Count(s, "\n") + 1
+	n := strings.Count(s, "\n") + 1
+	if strings.HasSuffix(s, "\n") {
+		n--
+	}
+	return n
 }
 
 func capGeneric(s string, opts Options) (string, bool) {
@@ -488,48 +488,4 @@ func appendMarker(current string, meta Meta) string {
 		b.WriteString(" (use read/grep to inspect)")
 	}
 	return b.String()
-}
-
-func storeOutput(dir, tool, command, output string) (string, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256([]byte(tool + "\x00" + command + "\x00" + output))
-	name := sanitizeName(tool) + "-" + hex.EncodeToString(sum[:8]) + ".log"
-	path := filepath.Join(dir, name)
-	if _, err := os.Stat(path); err == nil {
-		return absolute(path), nil
-	}
-	if err := os.WriteFile(path, []byte(output), 0o600); err != nil {
-		return "", err
-	}
-	return absolute(path), nil
-}
-
-func absolute(path string) string {
-	if abs, err := filepath.Abs(path); err == nil {
-		return abs
-	}
-	return path
-}
-
-func sanitizeName(s string) string {
-	s = strings.ToLower(strings.TrimSpace(s))
-	if s == "" {
-		return "tool"
-	}
-	var b strings.Builder
-	for _, r := range s {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
-			b.WriteRune(r)
-		}
-	}
-	out := strings.Trim(b.String(), "-_")
-	if out == "" {
-		return "tool"
-	}
-	if len(out) > 20 {
-		out = out[:20]
-	}
-	return out
 }

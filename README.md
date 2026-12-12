@@ -132,6 +132,7 @@ open-warden models              List available models (alias, context, price)
 open-warden providers           Show provider credential status
 open-warden doctor              Check engine, credentials and state
 open-warden report              Show usage history
+open-warden context             List compacted tool outputs (side files)
 open-warden validate            Validate config and print effective policy
 open-warden help [command]      Show help
 open-warden version
@@ -206,7 +207,7 @@ interactive permission prompts are a later phase. The same flags as `run` apply,
 except `--json`, `--quiet`, `--prompt-file`, `--report-file` and `--timeout`.
 
 Commands inside the interface: `/model <alias>`, `/budget <usd>`, `/cost`,
-`/clear`, `/new`, `/help`, `/quit`.
+`/context`, `/clear`, `/new`, `/help`, `/quit`.
 
 ## Usage examples
 
@@ -464,6 +465,13 @@ Reports and the TUI consumption panel expose `compacted_results`,
 economy:
   mode: balanced
   input_compaction: balanced  # off | lossless | balanced | aggressive
+```
+
+Inspect the stored side files with:
+
+```bash
+open-warden context --last 20
+open-warden context --json
 ```
 
 The output cap is **independent of the mode**: `economy.max_output_tokens`

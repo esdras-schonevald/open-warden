@@ -14,6 +14,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/esdras-schonevald/open-warden/internal/config"
+	"github.com/esdras-schonevald/open-warden/internal/economy"
 	"github.com/esdras-schonevald/open-warden/internal/gateway"
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
@@ -353,7 +354,29 @@ func (m *Model) command(line string) tea.Cmd {
 		m.quitting = true
 		return tea.Quit
 	case "/help", "/?":
-		m.addNotice("commands: /model <alias> · /budget <usd> · /cost · /clear · /new · /quit")
+		m.addNotice("commands: /model <alias> · /budget <usd> · /cost · /context · /clear · /new · /quit")
+		return nil
+	case "/context":
+		dir := economy.ContextDir(m.opts.Cfg.StateFile)
+		entries, err := economy.LastEntries(dir, 8)
+		if err != nil {
+			m.addError(err.Error())
+			return nil
+		}
+		if len(entries) == 0 {
+			m.addNotice("no compacted tool outputs recorded")
+			return nil
+		}
+		var b strings.Builder
+		b.WriteString("compacted tool outputs")
+		for _, e := range entries {
+			when := e.Time
+			if len(when) >= 19 {
+				when = when[11:19]
+			}
+			fmt.Fprintf(&b, "\n%s %s %s %s", when, e.Tool, formatBytes(int64(e.Bytes)), truncateOneLine(e.Path, 60))
+		}
+		m.addNotice(b.String())
 		return nil
 	case "/clear":
 		m.messages = nil
