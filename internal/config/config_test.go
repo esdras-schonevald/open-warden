@@ -55,6 +55,9 @@ func TestEconomyDefaults(t *testing.T) {
 	if len(balanced.DisableTools) != 3 || balanced.DisableTools[0] != "question" || balanced.DisableTools[1] != "execute" || balanced.DisableTools[2] != "experimental_image_generate" {
 		t.Fatalf("balanced should disable question, execute and image generation: %+v", balanced.DisableTools)
 	}
+	if balanced.InputCompaction != "balanced" {
+		t.Fatalf("balanced input compaction: %q", balanced.InputCompaction)
+	}
 	agg := &Economy{Mode: "aggressive"}
 	agg.Defaults()
 	if agg.ToolOutput.MaxLines != 100 || agg.Compaction.KeepTokens != 4000 ||
@@ -75,6 +78,9 @@ func TestEconomyDefaults(t *testing.T) {
 	off.Defaults()
 	if off.On() || off.OutputCap() != DefaultMaxOutputTokens || off.ToolOutput != nil {
 		t.Fatalf("off should keep the hard output default: %+v", off)
+	}
+	if off.InputCompaction != "off" {
+		t.Fatalf("off input compaction: %q", off.InputCompaction)
 	}
 	custom := 0
 	zero := &Economy{Mode: "balanced", MaxOutputTokens: &custom}
@@ -97,6 +103,16 @@ func TestEconomyValidate(t *testing.T) {
 		c.Economy.Mode = mode
 		if err := c.Validate(); err != nil {
 			t.Fatalf("mode %s should validate: %v", mode, err)
+		}
+	}
+	c.Economy.InputCompaction = "invalid"
+	if err := c.Validate(); err == nil {
+		t.Fatal("invalid input_compaction must fail validation")
+	}
+	for _, mode := range []string{"off", "lossless", "balanced", "aggressive"} {
+		c.Economy.InputCompaction = mode
+		if err := c.Validate(); err != nil {
+			t.Fatalf("input_compaction %s should validate: %v", mode, err)
 		}
 	}
 }

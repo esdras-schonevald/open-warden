@@ -116,6 +116,9 @@ type Economy struct {
 	// engine, only exposes management tools). Set an explicit empty list to
 	// keep them.
 	DisableTools []string `yaml:"disable_tools"`
+	// InputCompaction controls proxy-side tool-output compaction:
+	// off | lossless | balanced | aggressive. Empty means the economy default.
+	InputCompaction string `yaml:"input_compaction"`
 }
 
 // On reports whether the economy mode is active.
@@ -248,6 +251,11 @@ func (c *Config) Validate() error {
 	default:
 		return fmt.Errorf("config: economy.mode must be off, balanced, aggressive, relaxed or generous")
 	}
+	switch c.Economy.InputCompaction {
+	case "", "off", "lossless", "balanced", "aggressive":
+	default:
+		return fmt.Errorf("config: economy.input_compaction must be off, lossless, balanced or aggressive")
+	}
 	if c.ContextWindow < 0 {
 		return fmt.Errorf("config: context_window must not be negative")
 	}
@@ -266,6 +274,13 @@ func (e *Economy) Defaults() {
 	if e.MaxOutputTokens == nil {
 		v := DefaultMaxOutputTokens
 		e.MaxOutputTokens = &v
+	}
+	if e.InputCompaction == "" {
+		if e.Mode == "off" {
+			e.InputCompaction = "off"
+		} else {
+			e.InputCompaction = "balanced"
+		}
 	}
 	if e.Mode == "off" {
 		return

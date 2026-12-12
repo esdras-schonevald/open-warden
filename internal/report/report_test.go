@@ -18,10 +18,11 @@ func TestTextReport(t *testing.T) {
 			Total:     usage.Totals{Input: 110, Output: 22, Reasoning: 5, CacheRead: 30, Requests: 2, Cost: 0.5},
 			ByModel:   map[string]usage.Totals{"p/m": {Input: 110, Cost: 0.5}},
 		},
-		Fallbacks: []FallbackEvent{{From: "a", To: "b", Reason: "rate_limit", Scope: "main", At: time.Now()}},
+		Fallbacks:      []FallbackEvent{{From: "a", To: "b", Reason: "rate_limit", Scope: "main", At: time.Now()}},
+		InputCompacted: 3, InputBytesBefore: 1000, InputBytesAfter: 200, InputTokensSaved: 200,
 	}
 	out := r.Text()
-	for _, want := range []string{"subagents", "p/m", "fallback events", "a → b", "budget $2.00"} {
+	for _, want := range []string{"subagents", "p/m", "fallback events", "a → b", "budget $2.00", "input compaction"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("report missing %q:\n%s", want, out)
 		}

@@ -83,18 +83,19 @@ Economy is application policy, not user prompt text:
   prompt;
 - per-request output cap and hard context window.
 
-The next layer (0.9.1) is implemented in the **gateway**, before the provider
-request:
+Input compaction (0.9.1) runs in the **gateway**, before the provider request:
 
 1. Detect tool results in OpenAI Chat Completions and Anthropic Messages.
 2. Remove ANSI, minify valid JSON losslessly, apply command-aware summaries and
    bounded head/tail rules.
-3. Store summarized/truncated originals in a side file and send the model a
-   bounded summary plus the absolute path for recall.
+3. Store summarized/truncated originals in a side file under the warden state
+   directory (`<state dir>/context/`, `0600`) and send the model a bounded
+   summary plus the absolute path for recall.
 4. Record bytes before/after and estimated tokens saved in gateway stats and the
-   run report.
+   run report; the TUI shows a COMPRESSION section.
 
-Compaction is deterministic so repeated requests keep a stable prefix.
+Compaction is deterministic so repeated requests keep a stable prefix. Modes are
+`off`, `lossless`, `balanced` (default for economy modes) and `aggressive`.
 
 ## Data and persistence
 
@@ -102,7 +103,7 @@ Compaction is deterministic so repeated requests keep a stable prefix.
   merged across processes).
 - Engine database (`XDG_DATA_HOME/opencode/opencode.db`): per-session tokens,
   cost and messages; read-only access from warden.
-- `.warden/context/`: future side files for reversible tool-output compaction.
+- `<state dir>/context/`: side files for reversible tool-output compaction.
 - Temporary scoped engine configs: created with `0600` per run/session and
   removed on exit.
 

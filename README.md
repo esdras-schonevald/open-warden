@@ -58,6 +58,9 @@ the user.
     budget, multi-line prompt and live consumption panel. One-shot `run`/
     `agents` remain stateless and unchanged; interactive sessions are
     ephemeral by default.
+15. Native proxy-side input compaction: ANSI stripping, lossless JSON
+    minification, command-aware tool-output summaries and reversible side
+    files, with compression metrics in reports and the TUI.
 
 ## Project docs
 
@@ -173,7 +176,8 @@ Exit codes: `0` success, `1` failure, `2` usage error, `3` budget reached.
 
 - **Full screen** with a multi-line prompt (`Enter` sends, `Ctrl+J` adds a line).
 - **Consumption panel** with budget, cost, tokens (input/output/reasoning/cache),
-  requests, per-model cost, proactive rate-limit windows and gateway counters.
+  requests, per-model cost, proactive rate-limit windows, gateway counters and
+  input-compaction savings (bytes and estimated tokens).
 - **Streaming** assistant text, reasoning, tool cards and fallback notices.
 - **Session budget**: `--budget` is enforced across the session; `Esc` interrupts
   the current turn.
@@ -357,6 +361,7 @@ subagents:
 
 economy:
   mode: balanced
+  input_compaction: balanced
 
 prompt:
   global_file: prompts/global.md
@@ -427,6 +432,38 @@ to keep them, or list specific tools:
 economy:
   mode: balanced
   disable_tools: [question, execute, experimental_image_generate]
+```
+
+### Input compaction
+
+Tool results are compacted in the request gateway, before they reach the
+provider. The filter is deterministic (the same history produces the same
+bytes) and never touches user, system or assistant messages.
+
+| Mode | What it does |
+|---|---|
+| `off` | nothing; byte-for-byte behaviour |
+| `lossless` | strips ANSI escapes and minifies valid JSON |
+| `balanced` (default) | lossless + command-aware summaries + a bounded head/tail |
+| `aggressive` | stricter bounds (100 lines / 12 KB) |
+
+Command-aware rules cover `go test`/`go build`, `npm`/`pnpm`/`yarn`/`jest`/
+`vitest`, `pytest`, `git status`/`git diff`/`git log`, and large `rg`/`grep`/
+`ls`/`tree` output. Failures, errors, stack traces and summaries are kept;
+noise and passing lines are collapsed.
+
+When a result is summarized or truncated, the original is stored under the
+warden state directory (`<state dir>/context/`, `0600`) and the model receives
+the summary plus the absolute path. It can recall the full output with its
+existing `read`, `grep` or `shell` tools, so compaction is reversible.
+
+Reports and the TUI consumption panel expose `compacted_results`,
+`input_bytes_before/after` and `input_tokens_saved`. Configure it with:
+
+```yaml
+economy:
+  mode: balanced
+  input_compaction: balanced  # off | lossless | balanced | aggressive
 ```
 
 The output cap is **independent of the mode**: `economy.max_output_tokens`
@@ -547,6 +584,7 @@ by model:
   deepseek/deepseek-flash            in=4210  out=210 ... cost=$0.010200
 fallback events:
   [main] siliconflow/... → deepseek/deepseek-flash (12:03:11) reason=rate_limit
+input compaction: results=8 bytes=120000→18000 saved_tokens≈25500
 duration: 84.2s
 ```
 

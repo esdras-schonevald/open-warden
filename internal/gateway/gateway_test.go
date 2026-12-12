@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -45,6 +46,62 @@ func do(t *testing.T, s *Server, body string, header map[string]string) *http.Re
 	}
 	t.Cleanup(func() { resp.Body.Close() })
 	return resp
+}
+
+func TestGatewayCompactsToolOutput(t *testing.T) {
+	var gotBody string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		gotBody = string(raw)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"x","usage":{"prompt_tokens":12,"completion_tokens":3},"choices":[]}`)
+	}))
+	defer up.Close()
+
+	providers := map[string]registry.Provider{
+		"prov": {ID: "prov", Upstream: up.URL, Protocol: registry.OpenAI},
+	}
+	lim := limiter.New(nil, nil)
+	s, err := New(providers, lim, Options{
+		MaxWait: 50 * time.Millisecond, Headroom: 100,
+		Compaction: "balanced", StoreDir: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	var noise strings.Builder
+	for i := 0; i < 120; i++ {
+		noise.WriteString("--- PASS: TestSomething (0.00s)\n")
+	}
+	noise.WriteString("--- FAIL: TestBroken (0.01s)\n    gateway_test.go:42: expected 1, got 2\nFAIL\n")
+	body, _ := json.Marshal(map[string]any{
+		"model": "coder",
+		"messages": []any{
+			map[string]any{"role": "assistant", "tool_calls": []any{
+				map[string]any{"id": "call_1", "type": "function", "function": map[string]any{
+					"name": "shell", "arguments": `{"command":"go test ./..."}`,
+				}},
+			}},
+			map[string]any{"role": "tool", "tool_call_id": "call_1", "content": noise.String()},
+		},
+	})
+	resp := do(t, s, string(body), nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if !strings.Contains(gotBody, "failures only") || !strings.Contains(gotBody, "expected 1, got 2") {
+		t.Fatalf("tool output not compacted: %s", gotBody)
+	}
+	if strings.Contains(gotBody, strings.Repeat("--- PASS", 20)) {
+		t.Fatal("pass noise was forwarded")
+	}
+	stats := s.Stats()
+	if stats.CompactedResults != 1 || stats.StoredOutputs != 1 ||
+		stats.InputBytesBefore <= stats.InputBytesAfter || stats.InputTokensSaved <= 0 {
+		t.Fatalf("unexpected stats: %+v", stats)
+	}
 }
 
 func TestGatewayForwardsAndAccountsUsage(t *testing.T) {

@@ -22,8 +22,8 @@ actual consumption of every delivery in `docs/STATE.md` using
 | Version | Delivery | Engine | Budget | Status |
 |---|---|---|---|---|
 | 0.9.0 | Interactive interface (`tui`) with serve+SSE, consumption panel, logo/version, session budget, ephemeral sessions; economy tool disabling | 2.0.29 | $1.50 | done |
-| 0.9.1 | Native token economy v1: proxy-side tool-output compaction, ANSI strip, JSON minification, command-aware summaries, side-file recall, compression metrics in report/TUI | 2.0.29 | $1.50 | next |
-| 0.10.0 | Context store v2: metadata index + recall MCP (optional), stronger subagent delegation policy for high-volume output | 2.0.29 | $1.00 | planned |
+| 0.9.1 | Native token economy v1: proxy-side tool-output compaction, ANSI strip, JSON minification, command-aware summaries, side-file recall, compression metrics in report/TUI | 2.0.29 | $1.50 | done |
+| 0.10.0 | Context store v2: metadata index + recall MCP (optional), stronger subagent delegation policy for high-volume output | 2.0.29 | $1.00 | next |
 | 0.10.1 | Retention/GC: `open-warden gc`, disk/session report in `doctor`, log/transcript caps | 2.0.29 | $0.50 | planned |
 | 0.11.0 | Engine upgrade + contract suite (2.0.29 baseline, 2.3.x and current stable), version gates in `doctor`, release matrix | upgrade | $1.50 | planned |
 | 0.11.1 | Image generation: `--image-model`, registry entry for `siliconflow/Tongyi-MAI/Z-Image-Turbo`, gateway image accounting, per-image budget/report | ≥ 2.2.2 | $1.00 | planned |
@@ -53,8 +53,7 @@ tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
 
 ## Open decisions
 
-- Side-file location defaults to `<workdir>/.warden/context/`; retention is
-  owned by 0.10.1.
+- Side files default to `<state dir>/context/`; retention is owned by 0.10.1.
 - Full Code Mode is only promised if the upgraded engine exposes the coding
   tools in its Code Mode catalog; otherwise the subagent + side-file recall
   path remains the documented equivalent.

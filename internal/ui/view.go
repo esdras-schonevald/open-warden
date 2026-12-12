@@ -392,6 +392,14 @@ func (m *Model) sidebarView(height int) string {
 	}
 	line("  context ", ctxText)
 	line("  out cap ", outText)
+	if m.gw.CompactedResults > 0 {
+		b.WriteByte('\n')
+		head("COMPRESSION")
+		line("  results ", fmt.Sprintf("%d", m.gw.CompactedResults))
+		line("  bytes   ", fmt.Sprintf("%s → %s", formatBytes(m.gw.InputBytesBefore), formatBytes(m.gw.InputBytesAfter)))
+		line("  saved   ", "~"+formatTokens(m.gw.InputTokensSaved)+" tok")
+		line("  stored  ", fmt.Sprintf("%d", m.gw.StoredOutputs))
+	}
 	if m.snap.Usage != nil {
 		b.WriteByte('\n')
 		head("SESSION")
@@ -457,6 +465,17 @@ func formatDuration(d time.Duration) string {
 		return fmt.Sprintf("%02d:%02d:%02d", h, m, s)
 	}
 	return fmt.Sprintf("%02d:%02d", m, s)
+}
+
+func formatBytes(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1fMB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1fKB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%dB", n)
+	}
 }
 
 func formatTokens(n int) string {

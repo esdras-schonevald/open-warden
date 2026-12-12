@@ -44,6 +44,9 @@ subagents:
 # prevention rules and context/output safeguards.
 economy:
   mode: balanced   # off | balanced | relaxed | generous | aggressive
+  # Proxy-side tool-output compaction: off | lossless | balanced | aggressive.
+  # Defaults to balanced (or off when mode is off).
+  input_compaction: balanced
   # Tools removed from the agent (their schemas and the Code Mode catalog are
   # removed from the system prompt too). Set [] to keep everything.
   # disable_tools: [question, execute, experimental_image_generate]

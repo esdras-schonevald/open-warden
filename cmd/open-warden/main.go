@@ -30,7 +30,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
-var version = "0.9.0"
+var version = "0.9.1"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -235,6 +235,7 @@ func cmdRun(args []string, multi bool) int {
 	if rf.noEconomy {
 		cfg.Economy.Mode = "off"
 		cfg.Economy.DisableTools = nil
+		cfg.Economy.InputCompaction = "off"
 	} else if rf.economy != "" {
 		switch rf.economy {
 		case "off", "balanced", "aggressive", "relaxed", "generous":
@@ -314,17 +315,21 @@ func cmdRun(args []string, multi bool) int {
 	}
 
 	if !multi {
-		cappedBefore, truncatedBefore := gw.Capped(), gw.Truncated()
-		trimmedBefore, trimmedTokensBefore := gw.Trimmed(), gw.TrimmedTokens()
+		before := gw.Stats()
 		rep, err := runner.Run(ctx, opts)
 		if rep != nil {
-			rep.OutputCapApplied = gw.Capped() - cappedBefore
+			after := gw.Stats()
+			rep.OutputCapApplied = after.Capped - before.Capped
 			rep.OutputCapTokens = cfg.Economy.OutputCap()
-			rep.OutputTruncated = gw.Truncated() - truncatedBefore
+			rep.OutputTruncated = after.Truncated - before.Truncated
 			rep.ContextWindow = int(cfg.ContextWindow)
-			rep.ContextTrimmed = gw.Trimmed() - trimmedBefore
-			rep.ContextTrimmedTok = gw.TrimmedTokens() - trimmedTokensBefore
-			rep.ContextOutputCap = gw.EffectiveOutput()
+			rep.ContextTrimmed = after.Trimmed - before.Trimmed
+			rep.ContextTrimmedTok = after.TrimmedTokens - before.TrimmedTokens
+			rep.ContextOutputCap = after.EffectiveOutput
+			rep.InputCompacted = after.CompactedResults - before.CompactedResults
+			rep.InputBytesBefore = after.InputBytesBefore - before.InputBytesBefore
+			rep.InputBytesAfter = after.InputBytesAfter - before.InputBytesAfter
+			rep.InputTokensSaved = after.InputTokensSaved - before.InputTokensSaved
 		}
 		if rf.reportFile != "" && rep != nil {
 			if werr := writeReport(rf.reportFile, rep); werr != nil {
@@ -365,12 +370,18 @@ func setupGateway(cfg *config.Config, runner *warden.Runner) (*gateway.Server, e
 			Env: []string{"WARDEN_CUSTOM_API_KEY"}, Protocol: registry.OpenAI,
 		}
 	}
+	storeDir := ""
+	if cfg.StateFile != "" {
+		storeDir = filepath.Join(filepath.Dir(cfg.StateFile), "context")
+	}
 	gw, err := gateway.New(providers, runner.Lim, gateway.Options{
 		MaxWait:       20 * time.Second,
 		Headroom:      cfg.Run.OutputHeadroom,
 		MaxOutput:     cfg.Economy.OutputCap(),
 		MaxInput:      cfg.Economy.MaxInputTokens,
 		ContextWindow: int(cfg.ContextWindow),
+		Compaction:    cfg.Economy.InputCompaction,
+		StoreDir:      storeDir,
 	})
 	if err != nil {
 		return nil, err
@@ -400,6 +411,7 @@ func applyOverrides(cfg *config.Config, rf *runFlags) error {
 	if rf.noEconomy {
 		cfg.Economy.Mode = "off"
 		cfg.Economy.DisableTools = nil
+		cfg.Economy.InputCompaction = "off"
 	} else if rf.economy != "" {
 		switch rf.economy {
 		case "off", "balanced", "aggressive", "relaxed", "generous":

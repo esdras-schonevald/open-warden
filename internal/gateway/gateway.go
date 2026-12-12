@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/esdras-schonevald/open-warden/internal/economy"
 	"github.com/esdras-schonevald/open-warden/internal/limiter"
 	"github.com/esdras-schonevald/open-warden/internal/registry"
 )
@@ -31,22 +32,28 @@ type Server struct {
 	URL   string
 	Token string
 
-	providers       map[string]registry.Provider
-	lim             *limiter.Limiter
-	maxWait         time.Duration
-	headroom        int
-	maxOutput       int
-	maxInput        int
-	contextWindow   int
-	capped          int
-	truncated       int
-	trimmed         int
-	trimmedTokens   int
-	effectiveOutput int
-	http            *http.Client
-	ln              net.Listener
-	srv             *http.Server
-	debug           bool
+	providers        map[string]registry.Provider
+	lim              *limiter.Limiter
+	maxWait          time.Duration
+	headroom         int
+	maxOutput        int
+	maxInput         int
+	contextWindow    int
+	capped           int
+	truncated        int
+	trimmed          int
+	trimmedTokens    int
+	effectiveOutput  int
+	compacted        int
+	inputBytesBefore int64
+	inputBytesAfter  int64
+	inputTokensSaved int
+	storedOutputs    int
+	compaction       economy.Options
+	http             *http.Client
+	ln               net.Listener
+	srv              *http.Server
+	debug            bool
 
 	mu       sync.Mutex
 	requests int
@@ -59,6 +66,11 @@ type Options struct {
 	MaxOutput     int
 	MaxInput      int
 	ContextWindow int
+	// Compaction is the proxy-side tool-output policy: off, lossless,
+	// balanced or aggressive.
+	Compaction string
+	// StoreDir receives the full output of summarized/truncated tool results.
+	StoreDir string
 }
 
 // New starts a gateway bound to a random loopback port.
@@ -88,6 +100,10 @@ func New(providers map[string]registry.Provider, lim *limiter.Limiter, opts Opti
 		maxOutput:     opts.MaxOutput,
 		maxInput:      opts.MaxInput,
 		contextWindow: opts.ContextWindow,
+		compaction: economy.Options{
+			Mode:     economy.Mode(opts.Compaction),
+			StoreDir: opts.StoreDir,
+		},
 		http: &http.Client{
 			Transport: &http.Transport{
 				Proxy:                 http.ProxyFromEnvironment,
@@ -158,12 +174,17 @@ func (s *Server) Truncated() int {
 
 // Stats is a point-in-time snapshot of gateway enforcement counters.
 type Stats struct {
-	Requests        int `json:"requests"`
-	Capped          int `json:"capped"`
-	Truncated       int `json:"truncated"`
-	Trimmed         int `json:"trimmed_messages"`
-	TrimmedTokens   int `json:"trimmed_tokens"`
-	EffectiveOutput int `json:"effective_output"`
+	Requests         int   `json:"requests"`
+	Capped           int   `json:"capped"`
+	Truncated        int   `json:"truncated"`
+	Trimmed          int   `json:"trimmed_messages"`
+	TrimmedTokens    int   `json:"trimmed_tokens"`
+	EffectiveOutput  int   `json:"effective_output"`
+	CompactedResults int   `json:"compacted_results"`
+	InputBytesBefore int64 `json:"input_bytes_before"`
+	InputBytesAfter  int64 `json:"input_bytes_after"`
+	InputTokensSaved int   `json:"input_tokens_saved"`
+	StoredOutputs    int   `json:"stored_outputs"`
 }
 
 // Stats returns the gateway counters in one lock.
@@ -171,13 +192,33 @@ func (s *Server) Stats() Stats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return Stats{
-		Requests:        s.requests,
-		Capped:          s.capped,
-		Truncated:       s.truncated,
-		Trimmed:         s.trimmed,
-		TrimmedTokens:   s.trimmedTokens,
-		EffectiveOutput: s.effectiveOutput,
+		Requests:         s.requests,
+		Capped:           s.capped,
+		Truncated:        s.truncated,
+		Trimmed:          s.trimmed,
+		TrimmedTokens:    s.trimmedTokens,
+		EffectiveOutput:  s.effectiveOutput,
+		CompactedResults: s.compacted,
+		InputBytesBefore: s.inputBytesBefore,
+		InputBytesAfter:  s.inputBytesAfter,
+		InputTokensSaved: s.inputTokensSaved,
+		StoredOutputs:    s.storedOutputs,
 	}
+}
+
+func (s *Server) recordCompaction(stats economy.BodyStats) {
+	if stats.Results == 0 {
+		return
+	}
+	s.mu.Lock()
+	s.compacted += stats.Results
+	s.inputBytesBefore += int64(stats.BytesBefore)
+	s.inputBytesAfter += int64(stats.BytesAfter)
+	if saved := (stats.BytesBefore - stats.BytesAfter) / 4; saved > 0 {
+		s.inputTokensSaved += saved
+	}
+	s.storedOutputs += stats.Stored
+	s.mu.Unlock()
 }
 
 // Requests reports how many proxied requests the gateway handled.
@@ -231,6 +272,12 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.trimmedTokens += window.trimmedTokens
 		s.effectiveOutput = window.effectiveOutput
 		s.mu.Unlock()
+	}
+	if s.compaction.Mode != "" && s.compaction.Mode != economy.ModeOff && model != "" {
+		if compacted, stats := economy.CompactBody(body, string(prov.Protocol), s.compaction); stats.Changed {
+			body = compacted
+			s.recordCompaction(stats)
+		}
 	}
 	if outputCap > 0 && model != "" {
 		var capped bool

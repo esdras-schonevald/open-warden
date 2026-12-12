@@ -20,7 +20,7 @@ func testModel(t *testing.T) *Model {
 	m := &Model{
 		opts: Options{
 			Cfg:     &config.Config{Model: "qwen-coder-30b"},
-			Version: "0.9.0",
+			Version: "0.9.1",
 			Logo:    true,
 			Warden:  warden.Options{Workdir: "/workspace"},
 		},
@@ -42,7 +42,7 @@ func testModel(t *testing.T) *Model {
 func TestViewSplashAndLogo(t *testing.T) {
 	m := testModel(t)
 	view := m.View()
-	if !strings.Contains(view, "open-warden v0.9.0") {
+	if !strings.Contains(view, "open-warden v0.9.1") {
 		t.Fatalf("version missing from splash: %q", view)
 	}
 	if !strings.Contains(view, "█████") {
@@ -50,9 +50,17 @@ func TestViewSplashAndLogo(t *testing.T) {
 	}
 	// The consumption panel appears once a conversation starts.
 	m.messages = append(m.messages, message{role: roleUser, text: "hello"})
+	m.gw.CompactedResults = 3
+	m.gw.InputBytesBefore = 1000
+	m.gw.InputBytesAfter = 200
+	m.gw.InputTokensSaved = 200
 	m.resize()
-	if !strings.Contains(m.View(), "CONSUMPTION") {
-		t.Fatalf("consumption panel missing: %q", m.View())
+	view = m.View()
+	if !strings.Contains(view, "CONSUMPTION") {
+		t.Fatalf("consumption panel missing: %q", view)
+	}
+	if !strings.Contains(view, "COMPRESSION") {
+		t.Fatalf("compression panel missing: %q", view)
 	}
 }
 

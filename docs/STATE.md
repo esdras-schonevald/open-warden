@@ -1,10 +1,10 @@
 # Project state
 
-Last updated: 2026-12-12 (0.9.0 interactive interface).
+Last updated: 2026-12-12 (0.9.1 native token economy).
 
 ## Current version
 
-`0.9.0` (the repository tags up to `v0.8.3`; 0.9.0 is the next minor).
+`0.9.1` (the repository tags up to `v0.8.3`; 0.9.x is the next minor line).
 
 ## Delivered
 
@@ -34,6 +34,24 @@ Last updated: 2026-12-12 (0.9.0 interactive interface).
   `gateway.Stats`, and report/UI metrics.
 - Docs: `README.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, this file.
 
+### 0.9.1 — native token economy v1
+
+- Proxy-side tool-output compaction in the gateway, deterministic per request:
+  ANSI stripping, lossless JSON minification, command-aware summaries
+  (`go test`/`go build`, npm/pnpm/yarn/jest/vitest, pytest, git status/diff/log,
+  large rg/grep/ls/tree) and a bounded head/tail with error-line preservation.
+- Modes `off`, `lossless`, `balanced` (default for economy modes) and
+  `aggressive`, configured by `economy.input_compaction`; `off` restores
+  byte-for-byte behavior.
+- Reversible compression: summarized/truncated originals are written to
+  `<state dir>/context/` with `0600`; the model receives the absolute path and
+  can recall the full output with its existing tools.
+- Metrics: gateway `Stats` and the run report expose `compacted_results`,
+  `input_bytes_before/after` and `input_tokens_saved`; the TUI panel shows a
+  COMPRESSION section.
+- Tests: economy filter/body unit tests, gateway compaction test, config
+  defaults/validation.
+
 ## Verification
 
 - `go test ./...` and `go vet ./...` pass.
@@ -44,6 +62,12 @@ Last updated: 2026-12-12 (0.9.0 interactive interface).
   logo, version, prompt, streaming, consumption panel, idle and session
   cleanup.
 - Race detector on the session/UI packages: clean.
+- Economy: unit tests for ANSI/JSON, command summaries, generic truncation,
+  deterministic side files, OpenAI/Anthropic body rewriting, gateway wiring and
+  config defaults/validation.
+- End-to-end compaction with the pinned 2.0.29 engine and a fake provider:
+  a 300-line `go test`-like output went from 4,947 to 269 bytes (~1,169 tokens
+  saved), with one `0600` side file and populated report fields.
 
 ## Known limitations
 
@@ -55,13 +79,15 @@ Last updated: 2026-12-12 (0.9.0 interactive interface).
   experimental. It is pinned and covered by integration tests for 2.0.29.
 - `run` still leaves engine sessions in the engine database (existing
   behaviour). GC/retention is milestone 0.10.1.
-- Proxy-side tool-output compaction and JSON minification are not implemented
-  yet; only tool disabling is active. That is milestone 0.9.1.
+- Input compaction is deterministic and conservative, but it is still lossy at
+  the provider boundary; the side file is the source of truth for recall. The
+  side-file retention policy is milestone 0.10.1.
 - Image generation is disabled by default and not implemented; milestone 0.11.1.
 - Playwright is not bundled; only an optional MCP connection is planned.
 
 ## Next
 
-0.9.1 — native token economy v1: proxy tool-output compaction, ANSI strip,
-JSON minification, command-aware summaries, side-file recall, compression
-metrics in the report and TUI. See `docs/ROADMAP.md`.
+0.10.0 — context store v2: optional metadata index + recall MCP, and a stronger
+subagent delegation policy for high-volume output. Then 0.10.1 retention/GC,
+0.11.0 engine upgrade + contract suite and 0.11.1 image generation. See
+`docs/ROADMAP.md`.

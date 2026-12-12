@@ -45,6 +45,10 @@ type Run struct {
 	ContextTrimmed    int             `json:"context_trimmed_messages,omitempty"`
 	ContextTrimmedTok int             `json:"context_trimmed_tokens,omitempty"`
 	ContextOutputCap  int             `json:"context_effective_output,omitempty"`
+	InputCompacted    int             `json:"input_compacted_results,omitempty"`
+	InputBytesBefore  int64           `json:"input_bytes_before,omitempty"`
+	InputBytesAfter   int64           `json:"input_bytes_after,omitempty"`
+	InputTokensSaved  int             `json:"input_tokens_saved,omitempty"`
 	Output            string          `json:"output"`
 	ErrorDetail       string          `json:"error,omitempty"`
 }
@@ -110,6 +114,10 @@ func (r *Run) Text() string {
 	if r.OutputCapApplied > 0 || r.OutputTruncated > 0 {
 		fmt.Fprintf(&b, "output: cap=%d applied=%d truncated=%d\n",
 			r.OutputCapTokens, r.OutputCapApplied, r.OutputTruncated)
+	}
+	if r.InputCompacted > 0 {
+		fmt.Fprintf(&b, "input compaction: results=%d bytes=%d→%d saved_tokens≈%d\n",
+			r.InputCompacted, r.InputBytesBefore, r.InputBytesAfter, r.InputTokensSaved)
 	}
 	fmt.Fprintf(&b, "duration: %.1fs\n", r.DurationSec)
 	if r.ErrorDetail != "" {
