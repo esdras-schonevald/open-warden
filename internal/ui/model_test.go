@@ -21,7 +21,7 @@ func testModel(t *testing.T) *Model {
 	m := &Model{
 		opts: Options{
 			Cfg:     &config.Config{Model: "qwen-coder-30b"},
-			Version: "0.10.0",
+			Version: "0.10.1",
 			Logo:    true,
 			Warden:  warden.Options{Workdir: "/workspace"},
 		},
@@ -43,7 +43,7 @@ func testModel(t *testing.T) *Model {
 func TestViewSplashAndLogo(t *testing.T) {
 	m := testModel(t)
 	view := m.View()
-	if !strings.Contains(view, "open-warden v0.10.0") {
+	if !strings.Contains(view, "open-warden v0.10.1") {
 		t.Fatalf("version missing from splash: %q", view)
 	}
 	if !strings.Contains(view, "█████") {
@@ -119,6 +119,17 @@ func TestEventToolLifecycle(t *testing.T) {
 	view := m.View()
 	if !strings.Contains(view, "⚙ shell") || !strings.Contains(view, "shell done") {
 		t.Fatalf("tool card or text missing: %q", view)
+	}
+}
+
+func TestTrimTranscript(t *testing.T) {
+	m := testModel(t)
+	for i := 0; i < maxTranscriptMessages+5; i++ {
+		m.messages = append(m.messages, message{role: roleUser, text: "x"})
+	}
+	m.trimTranscript()
+	if len(m.messages) != maxTranscriptMessages {
+		t.Fatalf("transcript length = %d", len(m.messages))
 	}
 }
 

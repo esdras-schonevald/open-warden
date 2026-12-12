@@ -21,13 +21,14 @@ func fixture(t *testing.T) string {
 		CREATE TABLE session_v2 (
 			id TEXT PRIMARY KEY, parent_id TEXT, model TEXT, cost REAL,
 			tokens_input INTEGER, tokens_output INTEGER, tokens_reasoning INTEGER,
-			tokens_cache_read INTEGER, tokens_cache_write INTEGER
+			tokens_cache_read INTEGER, tokens_cache_write INTEGER,
+			title TEXT, time_created INTEGER
 		);
 		INSERT INTO session_v2 VALUES
-			('root', NULL, '{"id":"glm","providerID":"siliconflow"}', 0.10, 100, 20, 5, 30, 1),
-			('child', 'root', '{"id":"sub","providerID":"siliconflow"}', 0.05, 50, 10, 2, 0, 0),
-			('grand', 'child', '{"id":"sub","providerID":"siliconflow"}', 0.02, 25, 5, 1, 0, 0),
-			('unrelated', NULL, '{"id":"x","providerID":"y"}', 9.99, 999, 999, 0, 0, 0);
+			('root', NULL, '{"id":"glm","providerID":"siliconflow"}', 0.10, 100, 20, 5, 30, 1, 'root title', 1000),
+			('child', 'root', '{"id":"sub","providerID":"siliconflow"}', 0.05, 50, 10, 2, 0, 0, 'child title', 2000),
+			('grand', 'child', '{"id":"sub","providerID":"siliconflow"}', 0.02, 25, 5, 1, 0, 0, 'grand title', 3000),
+			('unrelated', NULL, '{"id":"x","providerID":"y"}', 9.99, 999, 999, 0, 0, 0, 'other title', 3000);
 		CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT);
 		INSERT INTO session_message VALUES
 			('m1','root','assistant'), ('m2','root','assistant'),
@@ -77,5 +78,20 @@ func TestCollectMissingDB(t *testing.T) {
 func TestModelKeyFallback(t *testing.T) {
 	if got := modelKey("plain-model"); got != "plain-model" {
 		t.Fatalf("got %s", got)
+	}
+}
+
+func TestCountAndOldSessions(t *testing.T) {
+	t.Setenv("ENGINE_DB", fixture(t))
+	n, err := CountSessions()
+	if err != nil || n != 4 {
+		t.Fatalf("count=%d err=%v", n, err)
+	}
+	old, err := OldSessions(time.UnixMilli(2500))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(old) != 1 || old[0].ID != "root" || old[0].Title != "root title" {
+		t.Fatalf("old sessions: %+v", old)
 	}
 }

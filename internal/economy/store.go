@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -88,15 +89,143 @@ func appendIndex(dir string, entry StoreEntry) error {
 		return err
 	}
 	raw = append(raw, '\n')
+	return withIndexLock(dir, func() error {
+		f, err := os.OpenFile(filepath.Join(dir, "index.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		_, err = f.Write(raw)
+		return err
+	})
+}
+
+// PruneStats summarizes a context retention pass.
+type PruneStats struct {
+	FilesRemoved   int   `json:"files_removed"`
+	EntriesRemoved int   `json:"entries_removed"`
+	EntriesKept    int   `json:"entries_kept"`
+	BytesFreed     int64 `json:"bytes_freed"`
+}
+
+// PruneContext removes side files older than cutoff and rewrites the index.
+// When dryRun is true it only reports what would be removed.
+func PruneContext(dir string, cutoff time.Time, dryRun bool) (PruneStats, error) {
+	var stats PruneStats
+	if dir == "" {
+		return stats, nil
+	}
+	if _, err := os.Stat(dir); err != nil {
+		if os.IsNotExist(err) {
+			return stats, nil
+		}
+		return stats, err
+	}
+	err := withIndexLock(dir, func() error {
+		entries, err := ReadIndex(dir)
+		if err != nil {
+			return err
+		}
+		keep := entries[:0]
+		known := map[string]bool{}
+		for _, entry := range entries {
+			known[entry.Path] = true
+			expired := false
+			if t, err := time.Parse(time.RFC3339, entry.Time); err == nil && t.Before(cutoff) {
+				expired = true
+			}
+			if _, err := os.Stat(entry.Path); err != nil {
+				expired = true
+			}
+			if !expired {
+				keep = append(keep, entry)
+				continue
+			}
+			stats.EntriesRemoved++
+			if info, err := os.Stat(entry.Path); err == nil {
+				if dryRun {
+					stats.FilesRemoved++
+					stats.BytesFreed += info.Size()
+				} else if os.Remove(entry.Path) == nil {
+					stats.FilesRemoved++
+					stats.BytesFreed += info.Size()
+				}
+			}
+		}
+		stats.EntriesKept = len(keep)
+		// Orphaned .log files are pruned by modification time.
+		files, _ := os.ReadDir(dir)
+		for _, f := range files {
+			name := f.Name()
+			if f.IsDir() || !strings.HasSuffix(name, ".log") {
+				continue
+			}
+			path := filepath.Join(dir, name)
+			abs := absolute(path)
+			if known[abs] {
+				continue
+			}
+			info, err := f.Info()
+			if err != nil || !info.ModTime().Before(cutoff) {
+				continue
+			}
+			if dryRun {
+				stats.FilesRemoved++
+				stats.BytesFreed += info.Size()
+				continue
+			}
+			if os.Remove(path) == nil {
+				stats.FilesRemoved++
+				stats.BytesFreed += info.Size()
+			}
+		}
+		if dryRun {
+			return nil
+		}
+		return writeIndex(dir, keep)
+	})
+	return stats, err
+}
+
+func writeIndex(dir string, entries []StoreEntry) error {
+	tmp := filepath.Join(dir, "index.jsonl.tmp")
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		raw, err := json.Marshal(entry)
+		if err != nil {
+			f.Close()
+			return err
+		}
+		if _, err := f.Write(append(raw, '\n')); err != nil {
+			f.Close()
+			return err
+		}
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dir, "index.jsonl"))
+}
+
+func withIndexLock(dir string, fn func() error) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
 	indexMu.Lock()
 	defer indexMu.Unlock()
-	f, err := os.OpenFile(filepath.Join(dir, "index.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, ".index.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	_, err = f.Write(raw)
-	return err
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	return fn()
 }
 
 // ReadIndex reads the metadata index, oldest first. Malformed lines are

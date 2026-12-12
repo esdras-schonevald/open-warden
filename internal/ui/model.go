@@ -63,6 +63,21 @@ type commandDoneMsg struct {
 type eventMsg struct{ ev warden.SessionEvent }
 type tickMsg struct{}
 
+// maxTranscriptMessages bounds the in-memory transcript between turns. The
+// engine session keeps the full context; the interface only drops what it can
+// no longer display conveniently.
+const maxTranscriptMessages = 1000
+
+func (m *Model) trimTranscript() {
+	if len(m.messages) <= maxTranscriptMessages {
+		return
+	}
+	drop := len(m.messages) - maxTranscriptMessages
+	m.messages = append([]message(nil), m.messages[drop:]...)
+	m.assistantIdx, m.reasoningIdx = -1, -1
+	m.toolIdx = map[string]int{}
+}
+
 // Model is the bubbletea application model.
 type Model struct {
 	opts Options
@@ -314,6 +329,7 @@ func (m *Model) submit() tea.Cmd {
 	if strings.HasPrefix(text, "/") {
 		return m.command(text)
 	}
+	m.trimTranscript()
 	m.ta.Reset()
 	m.ta.SetHeight(5)
 	m.messages = append(m.messages, message{role: roleUser, text: text})

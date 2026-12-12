@@ -107,6 +107,9 @@ Compaction is deterministic so repeated requests keep a stable prefix. Modes are
 - `<state dir>/context/`: side files for reversible tool-output compaction and
   `index.jsonl`, a metadata index consumed by `open-warden context` and the TUI
   `/context` command. The recall MCP is optional and deferred.
+- `open-warden gc` prunes side files/index and top-level engine sessions older
+  than a cutoff (via the engine CLI); `doctor` reports context/DB sizes and the
+  session count. The TUI transcript is in-memory and capped between turns.
 - Temporary scoped engine configs: created with `0600` per run/session and
   removed on exit.
 

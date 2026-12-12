@@ -1,10 +1,10 @@
 # Project state
 
-Last updated: 2026-12-12 (0.10.0 context store v2).
+Last updated: 2026-12-12 (0.10.1 retention/GC).
 
 ## Current version
 
-`0.10.0` (the repository tags up to `v0.8.3`; 0.10.x is the next minor line).
+`0.10.1` (the repository tags up to `v0.8.3`; 0.10.x is the next minor line).
 
 ## Delivered
 
@@ -67,6 +67,21 @@ Last updated: 2026-12-12 (0.10.0 context store v2).
 - Recall MCP remains optional/deferred; the index plus the existing tools covers
   current recall needs.
 
+### 0.10.1 — retention and GC
+
+- `open-warden gc --older-than 7d` prunes side files and index entries under
+  `<state dir>/context/`, then deletes top-level engine sessions older than the
+  cutoff through the engine CLI (`session delete --standalone`).
+- Flags: `--dry-run`, `--no-context`, `--no-sessions`, `--json`, `--state`,
+  `--config`; age accepts `7d`, `2w`, `48h`, etc.
+- `doctor` now reports the context store size/file count/index entries, the
+  engine DB size and the engine session count (warn above 5,000 sessions or
+  100 MB of context).
+- The TUI bounds its in-memory transcript at 1,000 messages between turns; the
+  engine session keeps the full context.
+- Side files and the index use a `0600` lock/`index.jsonl`; pruning rewrites the
+  index atomically.
+
 ## Verification
 
 - `go test ./...` and `go vet ./...` pass.
@@ -85,6 +100,9 @@ Last updated: 2026-12-12 (0.10.0 context store v2).
   saved), with one `0600` side file and populated report fields.
 - Context store: index/read/append tests, `open-warden context` text/JSON smoke
   test, TUI `/context` test.
+- Retention: context prune test (old file removed, new kept, index rewritten),
+  `gc --dry-run`/real smoke test (4.8KB freed), `doctor` disk/session output,
+  engine session deletion via the CLI and TUI transcript cap test.
 
 ## Known limitations
 
@@ -94,17 +112,17 @@ Last updated: 2026-12-12 (0.10.0 context store v2).
   is required. The engine's permission requests are auto-answered in that mode.
 - The TUI uses the engine's local HTTP API, documented by the engine as
   experimental. It is pinned and covered by integration tests for 2.0.29.
-- `run` still leaves engine sessions in the engine database (existing
-  behaviour). GC/retention is milestone 0.10.1.
 - Input compaction is deterministic and conservative, but it is still lossy at
   the provider boundary; the side file is the source of truth for recall.
-- The context index and side files have no automatic retention yet; that is
-  milestone 0.10.1. The recall MCP is optional and not implemented.
+- Retention is manual (`gc`); there is no background scheduler. The recall MCP
+  is optional and not implemented.
+- `run` still leaves engine sessions in the engine database until `gc` runs;
+  interactive sessions are deleted on exit.
 - Image generation is disabled by default and not implemented; milestone 0.11.1.
 - Playwright is not bundled; only an optional MCP connection is planned.
 
 ## Next
 
-0.10.1 — retention/GC: `open-warden gc`, disk/session report in `doctor` and
-log/transcript caps. Then 0.11.0 engine upgrade + contract suite and 0.11.1
-image generation. See `docs/ROADMAP.md`.
+0.11.0 — engine upgrade + contract suite (2.0.29 baseline, 2.3.x and current
+stable), version gates in `doctor` and a release matrix. Then 0.11.1 image
+generation. See `docs/ROADMAP.md`.

@@ -24,8 +24,8 @@ actual consumption of every delivery in `docs/STATE.md` using
 | 0.9.0 | Interactive interface (`tui`) with serve+SSE, consumption panel, logo/version, session budget, ephemeral sessions; economy tool disabling | 2.0.29 | $1.50 | done |
 | 0.9.1 | Native token economy v1: proxy-side tool-output compaction, ANSI strip, JSON minification, command-aware summaries, side-file recall, compression metrics in report/TUI | 2.0.29 | $1.50 | done |
 | 0.10.0 | Context store v2: metadata index (`index.jsonl`), `open-warden context` CLI, TUI `/context`, stronger subagent delegation policy for high-volume output; recall MCP deferred (optional) | 2.0.29 | $1.00 | done |
-| 0.10.1 | Retention/GC: `open-warden gc`, disk/session report in `doctor`, log/transcript caps | 2.0.29 | $0.50 | next |
-| 0.11.0 | Engine upgrade + contract suite (2.0.29 baseline, 2.3.x and current stable), version gates in `doctor`, release matrix | upgrade | $1.50 | planned |
+| 0.10.1 | Retention/GC: `open-warden gc` for side files/index and engine sessions, disk/session report in `doctor`, TUI transcript cap | 2.0.29 | $0.50 | done |
+| 0.11.0 | Engine upgrade + contract suite (2.0.29 baseline, 2.3.x and current stable), version gates in `doctor`, release matrix | upgrade | $1.50 | next |
 | 0.11.1 | Image generation: `--image-model`, registry entry for `siliconflow/Tongyi-MAI/Z-Image-Turbo`, gateway image accounting, per-image budget/report | ≥ 2.2.2 | $1.00 | planned |
 | 0.12.x | Optional integrations: Playwright via MCP (not bundled), full Code Mode if the upgraded engine exposes it, external Headroom/ContextMode passthrough | depends | $1.00+ | planned |
 
@@ -53,7 +53,8 @@ tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
 
 ## Open decisions
 
-- Side files default to `<state dir>/context/`; retention is owned by 0.10.1.
+- Side files default to `<state dir>/context/`; retention is implemented by
+  `open-warden gc` (0.10.1).
 - The recall MCP is optional and deferred; the JSONL index plus the agent's
   existing `read`/`grep`/`shell` tools cover recall for now.
 - Full Code Mode is only promised if the upgraded engine exposes the coding

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestStoreIndex(t *testing.T) {
@@ -67,5 +68,43 @@ func TestContextDirRelative(t *testing.T) {
 	got := ContextDir(filepath.Join("tmp", "state.json"))
 	if got != filepath.Join("tmp", "context") {
 		t.Fatalf("relative ContextDir = %q", got)
+	}
+}
+
+func TestPruneContext(t *testing.T) {
+	dir := t.TempDir()
+	oldPath, err := StoreOutput(dir, "shell", "old", "old output\n", ModeBalanced, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newPath, err := StoreOutput(dir, "shell", "new", "new output\n", ModeBalanced, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := ReadIndex(dir)
+	for i := range entries {
+		if entries[i].Path == oldPath {
+			entries[i].Time = time.Now().Add(-48 * time.Hour).Format(time.RFC3339)
+		}
+	}
+	if err := writeIndex(dir, entries); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := PruneContext(dir, time.Now().Add(-24*time.Hour), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.FilesRemoved != 1 || stats.EntriesRemoved != 1 || stats.EntriesKept != 1 {
+		t.Fatalf("stats: %+v", stats)
+	}
+	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
+		t.Fatal("old side file still exists")
+	}
+	if _, err := os.Stat(newPath); err != nil {
+		t.Fatal("new side file was removed")
+	}
+	left, _ := ReadIndex(dir)
+	if len(left) != 1 || left[0].Path != newPath {
+		t.Fatalf("index: %+v", left)
 	}
 }

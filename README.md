@@ -133,6 +133,7 @@ open-warden providers           Show provider credential status
 open-warden doctor              Check engine, credentials and state
 open-warden report              Show usage history
 open-warden context             List compacted tool outputs (side files)
+open-warden gc                  Prune old side files and engine sessions
 open-warden validate            Validate config and print effective policy
 open-warden help [command]      Show help
 open-warden version
@@ -473,6 +474,21 @@ Inspect the stored side files with:
 open-warden context --last 20
 open-warden context --json
 ```
+
+### Retention and cleanup
+
+```bash
+open-warden gc --older-than 7d --dry-run   # preview
+open-warden gc --older-than 7d             # side files + engine sessions
+open-warden gc --older-than 30d --no-sessions
+```
+
+`gc` prunes side files and their index entries, then deletes engine sessions
+older than the cutoff through the engine CLI. Use `--no-context` or
+`--no-sessions` to scope it, and `--json` for machine output. `open-warden
+doctor` reports the context store size/file count, the engine DB size and the
+session count. The TUI keeps its transcript in memory and bounds it between
+turns; interactive engine sessions are deleted on exit by default.
 
 The output cap is **independent of the mode**: `economy.max_output_tokens`
 defaults to **32768**, and an explicit `0` disables the cap. The

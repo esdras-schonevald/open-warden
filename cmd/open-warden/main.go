@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -31,7 +32,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
-var version = "0.10.0"
+var version = "0.10.1"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -58,6 +59,8 @@ func run(args []string) int {
 		code = cmdReport(rest)
 	case "context":
 		code = cmdContext(rest)
+	case "gc":
+		code = cmdGC(rest)
 	case "validate":
 		code = cmdValidate(rest)
 	case "models":
@@ -91,6 +94,7 @@ Usage:
   open-warden doctor                Check engine, credentials and state
   open-warden report                Show token/cost report from run history
   open-warden context               List compacted tool outputs (side files)
+  open-warden gc                    Prune old side files and engine sessions
   open-warden validate              Validate configuration and show effective policy
   open-warden help [command]        Show help
   open-warden version
@@ -846,6 +850,158 @@ func cutText(s string, n int) string {
 	return s
 }
 
+type gcResult struct {
+	DryRun            bool                `json:"dry_run"`
+	Context           economy.PruneStats  `json:"context"`
+	SessionsCandidate int                 `json:"sessions_candidate"`
+	SessionsDeleted   int                 `json:"sessions_deleted"`
+	SessionsFailed    int                 `json:"sessions_failed"`
+	Sessions          []usage.SessionInfo `json:"sessions,omitempty"`
+}
+
+func cmdGC(args []string) int {
+	fs := flag.NewFlagSet("gc", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fs.Usage = usageText
+	var cfgPath, statePath, older string
+	var dryRun, noContext, noSessions, asJSON bool
+	fs.StringVar(&cfgPath, "config", "", "configuration file")
+	fs.StringVar(&cfgPath, "c", "", "configuration file")
+	fs.StringVar(&statePath, "state", "", "state file")
+	fs.StringVar(&older, "older-than", "7d", "remove entries older than this (e.g. 7d, 48h)")
+	fs.BoolVar(&dryRun, "dry-run", false, "only report what would be removed")
+	fs.BoolVar(&noContext, "no-context", false, "do not prune compacted tool outputs")
+	fs.BoolVar(&noSessions, "no-sessions", false, "do not prune engine sessions")
+	fs.BoolVar(&asJSON, "json", false, "JSON output")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	age, err := parseAge(older)
+	if err != nil {
+		return fail(err)
+	}
+	cutoff := time.Now().Add(-age)
+	cfg, cfgErr := loadConfig(cfgPath, "unused", 0)
+	if statePath == "" {
+		if cfgErr == nil {
+			statePath = cfg.StateFile
+		} else {
+			c := &config.Config{}
+			c.Defaults()
+			statePath = c.StateFile
+		}
+	}
+	result := gcResult{DryRun: dryRun}
+	if !noContext {
+		stats, err := economy.PruneContext(economy.ContextDir(statePath), cutoff, dryRun)
+		if err != nil {
+			return fail(err)
+		}
+		result.Context = stats
+	}
+	if !noSessions {
+		sessions, err := usage.OldSessions(cutoff)
+		if err == nil {
+			result.SessionsCandidate = len(sessions)
+			result.Sessions = sessions
+			if !dryRun {
+				bin := "opencode"
+				if cfg != nil && cfg.EngineBin != "" {
+					bin = cfg.EngineBin
+				}
+				for _, s := range sessions {
+					if err := deleteEngineSession(bin, s.ID); err != nil {
+						result.SessionsFailed++
+						continue
+					}
+					result.SessionsDeleted++
+				}
+			}
+		}
+	}
+	if asJSON {
+		raw, _ := json.MarshalIndent(result, "", "  ")
+		fmt.Println(string(raw))
+		return 0
+	}
+	fmt.Printf("context: kept %d, removed %d file(s) (%s) [dry-run=%v]\n",
+		result.Context.EntriesKept, result.Context.FilesRemoved, humanBytes(result.Context.BytesFreed), dryRun)
+	fmt.Printf("sessions: candidates=%d deleted=%d failed=%d\n",
+		result.SessionsCandidate, result.SessionsDeleted, result.SessionsFailed)
+	return 0
+}
+
+func deleteEngineSession(bin, id string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "session", "delete", "--standalone", id)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func parseAge(s string) (time.Duration, error) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "" {
+		return 7 * 24 * time.Hour, nil
+	}
+	if d, err := time.ParseDuration(s); err == nil {
+		if d <= 0 {
+			return 0, fmt.Errorf("age must be positive")
+		}
+		return d, nil
+	}
+	unit := s[len(s)-1]
+	n, err := strconv.Atoi(s[:len(s)-1])
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("invalid age %q (use e.g. 7d, 48h)", s)
+	}
+	switch unit {
+	case 'd':
+		return time.Duration(n) * 24 * time.Hour, nil
+	case 'w':
+		return time.Duration(n) * 7 * 24 * time.Hour, nil
+	}
+	return 0, fmt.Errorf("invalid age %q (use e.g. 7d, 48h)", s)
+}
+
+func humanBytes(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1fMB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1fKB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%dB", n)
+	}
+}
+
+func dirSize(dir string) (int64, int) {
+	var total int64
+	var files int
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0, 0
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		total += info.Size()
+		files++
+	}
+	return total, files
+}
+
 func cmdValidate(args []string) int {
 	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
 	fs.Usage = usageText
@@ -1101,6 +1257,31 @@ func cmdDoctor(args []string) int {
 			f.Close()
 			os.Remove(f.Name())
 			add("state", "ok", cfg.StateFile)
+		}
+	}
+
+	ctxDir := economy.ContextDir(cfg.StateFile)
+	entries, _ := economy.ReadIndex(ctxDir)
+	ctxSize, ctxFiles := dirSize(ctxDir)
+	ctxStatus := "ok"
+	if ctxSize > 100<<20 {
+		ctxStatus = "warn"
+	}
+	add("context", ctxStatus, fmt.Sprintf("%d file(s), %s, %d index entry(ies): %s",
+		ctxFiles, humanBytes(ctxSize), len(entries), ctxDir))
+
+	if dbPath, err := usage.DBPath(); err == nil {
+		if st, err := os.Stat(dbPath); err == nil {
+			add("engine-db", "ok", fmt.Sprintf("%s %s", humanBytes(st.Size()), dbPath))
+		} else {
+			add("engine-db", "warn", "not created yet: "+dbPath)
+		}
+		if n, err := usage.CountSessions(); err == nil {
+			st := "ok"
+			if n > 5000 {
+				st = "warn"
+			}
+			add("engine-sessions", st, fmt.Sprintf("%d session(s)", n))
 		}
 	}
 

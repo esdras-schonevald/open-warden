@@ -215,6 +215,57 @@ func modelKey(raw string) string {
 	return raw
 }
 
+// SessionInfo is a top-level engine session, used by retention commands.
+type SessionInfo struct {
+	ID      string    `json:"id"`
+	Title   string    `json:"title,omitempty"`
+	Created time.Time `json:"created"`
+}
+
+// CountSessions returns the number of sessions in the engine database.
+func CountSessions() (int, error) {
+	db, _, err := open()
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM session_v2`).Scan(&n); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// OldSessions lists top-level sessions created before the cutoff.
+func OldSessions(before time.Time) ([]SessionInfo, error) {
+	db, _, err := open()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query(`
+		SELECT id, COALESCE(title, ''), time_created
+		FROM session_v2
+		WHERE time_created < ?
+		  AND (parent_id IS NULL OR parent_id = '')
+		ORDER BY time_created`, before.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SessionInfo
+	for rows.Next() {
+		var info SessionInfo
+		var created int64
+		if err := rows.Scan(&info.ID, &info.Title, &created); err != nil {
+			continue
+		}
+		info.Created = time.UnixMilli(created).UTC()
+		out = append(out, info)
+	}
+	return out, rows.Err()
+}
+
 // Record is a single request row from the message table, used to attribute
 // per-request accounting to models.
 type Record struct {
