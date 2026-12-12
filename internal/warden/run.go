@@ -14,6 +14,7 @@ import (
 
 	"github.com/esdras-schonevald/open-warden/internal/config"
 	"github.com/esdras-schonevald/open-warden/internal/engine"
+	"github.com/esdras-schonevald/open-warden/internal/gateway"
 	"github.com/esdras-schonevald/open-warden/internal/limiter"
 	"github.com/esdras-schonevald/open-warden/internal/policy"
 	"github.com/esdras-schonevald/open-warden/internal/registry"
@@ -48,6 +49,9 @@ type Runner struct {
 	// GatewayURL and GatewayToken point the engine at warden's local proxy.
 	GatewayURL   string
 	GatewayToken string
+	// Gateway is the live proxy, used to include image generation cost in the
+	// budget and report. It is optional for tests.
+	Gateway *gateway.Server
 	// Custom is a one-off provider supplied with --base-url/--api-key.
 	Custom *CustomRun
 	// APIKey overrides the credential of the selected model's provider only.
@@ -268,6 +272,7 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*report.Run, error) {
 	}
 	set := &sessionSet{}
 	currentModel := chain[0]
+	imageBase, imageCountBase := r.imageSnapshot()
 
 	attempt := 0
 	var lastErr error
@@ -339,7 +344,8 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*report.Run, error) {
 			Subagents:    pol,
 			Providers:    r.providerOverrides(),
 			Economy:      &r.Cfg.Economy,
-			DisableTools: r.Cfg.Economy.DisableTools,
+			DisableTools: r.disabledTools(),
+			ImageModel:   r.engineImageModel(),
 		})
 		if err != nil {
 			return nil, fmt.Errorf("prepare engine config: %w", err)
@@ -351,7 +357,7 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*report.Run, error) {
 		if r.Cfg.Run.Timeout > 0 {
 			runCtx, cancel = context.WithTimeout(ctx, r.Cfg.Run.Timeout)
 		}
-		budgetHit := r.watchBudget(runCtx, cancel, set, budget)
+		budgetHit := r.watchBudget(runCtx, cancel, set, budget, imageBase)
 		if !opts.JSON {
 			fmt.Fprintf(r.Out, "\n")
 		}
@@ -446,7 +452,10 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*report.Run, error) {
 
 	rep.DurationSec = time.Since(rep.Started).Seconds()
 	rep.Usage = r.collectAll(set.Get(), rep.Started)
-	rep.Cost = rep.Usage.Total.Cost
+	imageCost, images := r.imageDelta(imageBase, imageCountBase)
+	rep.ImageCost = imageCost
+	rep.Images = images
+	rep.Cost = rep.Usage.Total.Cost + imageCost
 	if rep.Status == "running" {
 		rep.Status = "ok"
 	}
@@ -465,6 +474,8 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*report.Run, error) {
 		DurationSec: rep.DurationSec, Cost: rep.Cost, Budget: rep.Budget,
 		BudgetExceeded: rep.BudgetExceeded, Status: rep.Status,
 		Requests:      rep.Usage.Total.Requests,
+		Images:        rep.Images,
+		ImageCost:     rep.ImageCost,
 		Input:         rep.Usage.Total.Input,
 		Output:        rep.Usage.Total.Output,
 		Reasoning:     rep.Usage.Total.Reasoning,
@@ -562,6 +573,56 @@ func (r *Runner) providerOverrides() map[string]engine.ProviderOverride {
 			Env:     []string{"WARDEN_CUSTOM_API_KEY"},
 			Models:  []string{r.Custom.Model},
 		}
+	}
+	if m, ok := r.imageModel(); ok {
+		if p, ok := registry.ImageProvider(m); ok {
+			out[p.ID] = engine.ProviderOverride{
+				BaseURL: registry.GatewayBase(r.GatewayURL, p),
+				Headers: map[string]string{"x-warden-gateway": r.GatewayToken},
+				Name:    p.Name,
+				Package: "@opencode/ai/providers/openai-compatible",
+				Env:     p.Env,
+				ModelDefs: map[string]engine.ModelDef{
+					m.EngineModel: {Name: m.Label, Type: "image", Input: []string{"text"}, Output: []string{"image"}},
+				},
+			}
+		}
+	}
+	return out
+}
+
+// imageModel resolves the configured image model.
+func (r *Runner) imageModel() (registry.Model, bool) {
+	if strings.TrimSpace(r.Cfg.ImageModel) == "" {
+		return registry.Model{}, false
+	}
+	m, ok := registry.Resolve(r.Cfg.ImageModel)
+	if !ok || m.Type != "image" {
+		return registry.Model{}, false
+	}
+	return m, true
+}
+
+// engineImageModel returns the engine reference for the image model.
+func (r *Runner) engineImageModel() string {
+	if m, ok := r.imageModel(); ok {
+		return registry.EngineRef(m.Alias)
+	}
+	return ""
+}
+
+// disabledTools removes the image tool from the disable list when image
+// generation is enabled.
+func (r *Runner) disabledTools() []string {
+	if r.Cfg.ImageModel == "" {
+		return r.Cfg.Economy.DisableTools
+	}
+	out := make([]string, 0, len(r.Cfg.Economy.DisableTools))
+	for _, tool := range r.Cfg.Economy.DisableTools {
+		if tool == "experimental_image_generate" || tool == "generate_image" {
+			continue
+		}
+		out = append(out, tool)
 	}
 	return out
 }
@@ -698,9 +759,33 @@ func (r *Runner) applyPricingFloor(rep *usage.Report) {
 	}
 }
 
+func (r *Runner) imageSnapshot() (float64, int) {
+	if r.Gateway == nil {
+		return 0, 0
+	}
+	st := r.Gateway.Stats()
+	return st.ImageCost, st.Images
+}
+
+func (r *Runner) imageDelta(baseCost float64, baseCount int) (float64, int) {
+	if r.Gateway == nil {
+		return 0, 0
+	}
+	st := r.Gateway.Stats()
+	cost := st.ImageCost - baseCost
+	if cost < 0 {
+		cost = 0
+	}
+	images := st.Images - baseCount
+	if images < 0 {
+		images = 0
+	}
+	return cost, images
+}
+
 // watchBudget polls cost while the run streams and cancels it at the limit.
 // It returns a function reporting whether the budget triggered.
-func (r *Runner) watchBudget(ctx context.Context, cancel context.CancelFunc, set *sessionSet, budget float64) func() bool {
+func (r *Runner) watchBudget(ctx context.Context, cancel context.CancelFunc, set *sessionSet, budget, imageBase float64) func() bool {
 	if budget <= 0 {
 		return func() bool { return false }
 	}
@@ -723,6 +808,9 @@ func (r *Runner) watchBudget(ctx context.Context, cancel context.CancelFunc, set
 					if rep, err := r.Collect(sid, time.Time{}); err == nil && rep != nil {
 						total += rep.Total.Cost
 					}
+				}
+				if imageCost, _ := r.imageDelta(imageBase, 0); imageCost > 0 {
+					total += imageCost
 				}
 				if total >= budget {
 					mu.Lock()

@@ -177,3 +177,48 @@ func TestCompareVersions(t *testing.T) {
 		t.Errorf("parseVersion = %q", got)
 	}
 }
+
+func TestPrepareConfigImageModel(t *testing.T) {
+	env, cleanup, err := PrepareConfig(ConfigOptions{
+		Providers: map[string]ProviderOverride{
+			"siliconflow-images": {
+				BaseURL: "http://127.0.0.1/gw/siliconflow-images/v1",
+				Package: "@opencode/ai/providers/openai-compatible",
+				ModelDefs: map[string]ModelDef{
+					"Tongyi-MAI/Z-Image-Turbo": {Name: "Z-Image Turbo", Type: "image", Input: []string{"text"}, Output: []string{"image"}},
+				},
+			},
+		},
+		ImageModel: "siliconflow-images/Tongyi-MAI/Z-Image-Turbo",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	var path string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "OPENCODE_CONFIG=") {
+			path = strings.TrimPrefix(kv, "OPENCODE_CONFIG=")
+		}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	exp, _ := doc["experimental"].(map[string]any)
+	img, _ := exp["image_generate"].(map[string]any)
+	if img["model"] != "siliconflow-images/Tongyi-MAI/Z-Image-Turbo" {
+		t.Fatalf("image model missing: %s", raw)
+	}
+	providers, _ := doc["providers"].(map[string]any)
+	p, _ := providers["siliconflow-images"].(map[string]any)
+	models, _ := p["models"].(map[string]any)
+	def, _ := models["Tongyi-MAI/Z-Image-Turbo"].(map[string]any)
+	if def["type"] != "image" {
+		t.Fatalf("image model def missing: %s", raw)
+	}
+}

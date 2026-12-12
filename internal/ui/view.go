@@ -338,6 +338,9 @@ func (m *Model) sidebarView(height int) string {
 	if u := m.snap.Usage; u != nil {
 		line("requests", fmt.Sprintf("%d (main %d / sub %d)", u.Total.Requests, u.Root.Requests, u.Subagents.Requests))
 		line("sessions", fmt.Sprintf("%d", u.Sessions))
+		if m.snap.Images > 0 {
+			line("images  ", fmt.Sprintf("%d · $%.4f", m.snap.Images, m.snap.ImageCost))
+		}
 		b.WriteByte('\n')
 		head("TOKENS")
 		line("  input   ", formatTokens(u.Total.Input))
@@ -392,6 +395,7 @@ func (m *Model) sidebarView(height int) string {
 	}
 	line("  context ", ctxText)
 	line("  out cap ", outText)
+	line("  images  ", fmt.Sprintf("%d · $%.4f", m.gw.Images, m.gw.ImageCost))
 	if m.gw.CompactedResults > 0 {
 		b.WriteByte('\n')
 		head("COMPRESSION")

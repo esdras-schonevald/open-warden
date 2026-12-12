@@ -1,10 +1,10 @@
 # Project state
 
-Last updated: 2026-12-12 (0.11.0 engine upgrade + contract suite).
+Last updated: 2026-12-12 (0.11.1 image generation).
 
 ## Current version
 
-`0.11.0` (the repository tags up to `v0.8.3`; 0.11.x is the next minor line).
+`0.11.1` (the repository tags up to `v0.8.3`; 0.11.x is the next minor line).
 
 ## Delivered
 
@@ -92,6 +92,24 @@ Last updated: 2026-12-12 (0.11.0 engine upgrade + contract suite).
   warns below 2.0.29 (interactive) and notes the 2.2.2 image minimum.
 - Both integration tests pass locally against 2.0.29, 2.3.0 and 2.5.1.
 
+### 0.11.1 — image generation
+
+- `--image-model <alias>` for `run`/`tui` and `image_model` in the config;
+  default alias `z-image-turbo` =
+  `siliconflow/Tongyi-MAI/Z-Image-Turbo` (text input, image output,
+  US$ 0.005/image).
+- The image model is injected through a separate internal provider
+  (`siliconflow-images`) routed by the gateway, so SiliconFlow's chat models are
+  not replaced. `open-warden models` lists it under `IMAGE MODELS`.
+- The native engine image tool is re-enabled only when an image model is set
+  (it stays in the economy disabled-tools list otherwise).
+- Gateway: image requests skip the chat output cap and context trim, are
+  admitted by RPM with zero token weight, and increment `images`/`image_cost`
+  from the registry price.
+- Image cost is included in the run budget poller and final cost, in the report
+  (`images`, `image_cost`), in `RunRecord` history, and in the TUI consumption
+  panel.
+
 ## Verification
 
 - `go test ./...` and `go vet ./...` pass.
@@ -114,6 +132,9 @@ Last updated: 2026-12-12 (0.11.0 engine upgrade + contract suite).
 - Retention: context prune test (old file removed, new kept, index rewritten),
   `gc --dry-run`/real smoke test (4.8KB freed), `doctor` disk/session output,
   engine session deletion via the CLI and TUI transcript cap test.
+- Image: registry resolution/public ref/image provider/price test, engine config
+  injection test, and a gateway test asserting image requests skip the output
+  cap and increment images/image cost.
 
 ## Known limitations
 
@@ -129,13 +150,14 @@ Last updated: 2026-12-12 (0.11.0 engine upgrade + contract suite).
   is optional and not implemented.
 - `run` still leaves engine sessions in the engine database until `gc` runs;
   interactive sessions are deleted on exit.
-- Image generation is disabled by default and not implemented; milestone 0.11.1.
-  The engine now supports it (2.5.1), but warden has not wired the model flag,
-  gateway image accounting or per-image budget yet.
+- Image generation requires an image model (`--image-model` / `image_model`);
+  it is off by default. The TUI shows the image count and cost but does not
+  render images inline. The SiliconFlow image endpoint is not exercised by the
+  hermetic integration tests (the gateway accounting is covered separately).
 - Playwright is not bundled; only an optional MCP connection is planned.
 
 ## Next
 
-0.11.1 — image generation: `--image-model`, Z-Image-Turbo registry entry,
-gateway image accounting and per-image budget/report. Then 0.12.x optional
-Playwright MCP/full Code Mode. See `docs/ROADMAP.md`.
+0.12.x — optional integrations: Playwright via MCP (not bundled), full Code
+Mode if the upgraded engine exposes it, and external Headroom/ContextMode
+passthrough. See `docs/ROADMAP.md`.

@@ -229,6 +229,17 @@ type ProviderOverride struct {
 	Package string
 	Env     []string
 	Models  []string
+	// ModelDefs carries full model definitions (type, capabilities) used for
+	// image or other non-chat models.
+	ModelDefs map[string]ModelDef
+}
+
+// ModelDef describes one model injected into the engine catalog.
+type ModelDef struct {
+	Name   string
+	Type   string
+	Input  []string
+	Output []string
 }
 
 // ConfigOptions describes the scoped engine configuration generated per run.
@@ -240,6 +251,8 @@ type ConfigOptions struct {
 	// tool also removes its schema and, for Code Mode, its catalog from the
 	// system prompt, which is a direct token saving on every request.
 	DisableTools []string
+	// ImageModel is the engine model reference used by the native image tool.
+	ImageModel string
 }
 
 // PrepareConfig writes a scoped engine config (subagent policy and provider
@@ -324,16 +337,45 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 			if len(o.Headers) > 0 {
 				entry["headers"] = o.Headers
 			}
-			if len(o.Models) > 0 {
+			if len(o.Models) > 0 || len(o.ModelDefs) > 0 {
 				models := map[string]any{}
 				for _, m := range o.Models {
 					models[m] = map[string]any{"name": m}
+				}
+				for name, def := range o.ModelDefs {
+					model := map[string]any{}
+					if def.Name != "" {
+						model["name"] = def.Name
+					}
+					if def.Type != "" {
+						model["type"] = def.Type
+					}
+					if len(def.Input) > 0 || len(def.Output) > 0 {
+						caps := map[string]any{}
+						if len(def.Input) > 0 {
+							caps["input"] = def.Input
+						}
+						if len(def.Output) > 0 {
+							caps["output"] = def.Output
+						}
+						model["capabilities"] = caps
+					}
+					models[name] = model
 				}
 				entry["models"] = models
 			}
 			providers[id] = entry
 		}
 		cfg["providers"] = providers
+	}
+
+	if opts.ImageModel != "" {
+		exp, _ := cfg["experimental"].(map[string]any)
+		if exp == nil {
+			exp = map[string]any{}
+		}
+		exp["image_generate"] = map[string]any{"model": opts.ImageModel}
+		cfg["experimental"] = exp
 	}
 
 	if len(cfg) == 0 {

@@ -324,3 +324,45 @@ func TestGatewayDecompressesGzipStream(t *testing.T) {
 		t.Fatalf("gzip stream usage not applied: %+v", win)
 	}
 }
+
+func TestGatewayImageAccounting(t *testing.T) {
+	var gotBody string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		gotBody = string(raw)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"data":[{"url":"http://img/z.png"}]}`)
+	}))
+	defer up.Close()
+
+	providers := map[string]registry.Provider{
+		"siliconflow-images": {ID: "siliconflow-images", Upstream: up.URL, Protocol: registry.OpenAI},
+	}
+	lim := limiter.New(nil, nil)
+	s, err := New(providers, lim, Options{MaxWait: 50 * time.Millisecond, Headroom: 100, MaxOutput: 4096, ContextWindow: 64000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	body := `{"model":"Tongyi-MAI/Z-Image-Turbo","prompt":"a lighthouse"}`
+	req, _ := http.NewRequest(http.MethodPost, s.BaseURL("siliconflow-images")+"/images/generations", strings.NewReader(body))
+	req.Header.Set("content-type", "application/json")
+	req.Header.Set("x-warden-gateway", s.Token)
+	req.Header.Set("authorization", "Bearer key")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if strings.Contains(gotBody, "max_tokens") {
+		t.Fatalf("output cap applied to image request: %s", gotBody)
+	}
+	stats := s.Stats()
+	if stats.Images != 1 || stats.ImageCost != 0.005 {
+		t.Fatalf("image stats: %+v", stats)
+	}
+}

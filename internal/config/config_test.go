@@ -52,8 +52,14 @@ func TestEconomyDefaults(t *testing.T) {
 		balanced.MaxOutputTokens == nil || *balanced.MaxOutputTokens != DefaultMaxOutputTokens {
 		t.Fatalf("balanced defaults wrong: %+v", balanced)
 	}
-	if len(balanced.DisableTools) != 3 || balanced.DisableTools[0] != "question" || balanced.DisableTools[1] != "execute" || balanced.DisableTools[2] != "experimental_image_generate" {
-		t.Fatalf("balanced should disable question, execute and image generation: %+v", balanced.DisableTools)
+	disabled := map[string]bool{}
+	for _, tool := range balanced.DisableTools {
+		disabled[tool] = true
+	}
+	for _, want := range []string{"question", "execute", "experimental_image_generate", "generate_image", "generate_video"} {
+		if !disabled[want] {
+			t.Fatalf("balanced should disable %s: %+v", want, balanced.DisableTools)
+		}
 	}
 	if balanced.InputCompaction != "balanced" {
 		t.Fatalf("balanced input compaction: %q", balanced.InputCompaction)

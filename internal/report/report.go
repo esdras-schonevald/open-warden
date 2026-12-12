@@ -34,6 +34,8 @@ type Run struct {
 	Status            string          `json:"status"`
 	Budget            float64         `json:"budget"`
 	Cost              float64         `json:"cost"`
+	Images            int             `json:"images,omitempty"`
+	ImageCost         float64         `json:"image_cost,omitempty"`
 	BudgetExceeded    bool            `json:"budget_exceeded"`
 	Usage             *usage.Report   `json:"usage"`
 	Fallbacks         []FallbackEvent `json:"fallback_events"`
@@ -118,6 +120,9 @@ func (r *Run) Text() string {
 	if r.InputCompacted > 0 {
 		fmt.Fprintf(&b, "input compaction: results=%d bytes=%d→%d saved_tokens≈%d\n",
 			r.InputCompacted, r.InputBytesBefore, r.InputBytesAfter, r.InputTokensSaved)
+	}
+	if r.Images > 0 {
+		fmt.Fprintf(&b, "images: count=%d cost=$%.4f\n", r.Images, r.ImageCost)
 	}
 	fmt.Fprintf(&b, "duration: %.1fs\n", r.DurationSec)
 	if r.ErrorDetail != "" {

@@ -33,7 +33,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
-var version = "0.11.0"
+var version = "0.11.1"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -119,6 +119,7 @@ Common flags for run/agents/tui:
       --economy <mode>       token economy: off|balanced|aggressive|relaxed|generous
       --context-window <n>   hard context window in tokens (e.g. 64K, 2M)
       --max-output <n>       hard per-request output cap in tokens (e.g. 32K)
+      --image-model <alias>  image generation model (e.g. z-image-turbo)
       --no-economy           disable the economy mode
       --subagents-model <m>  model alias used by subagents
       --subagents-fallback <m>  subagent fallback model alias
@@ -163,6 +164,7 @@ type runFlags struct {
 	reportFile    string
 	contextWindow config.Tokens
 	maxOutput     config.Tokens
+	imageModel    string
 }
 
 func parseRunFlags(fs *flag.FlagSet) *runFlags {
@@ -192,6 +194,7 @@ func parseRunFlags(fs *flag.FlagSet) *runFlags {
 	fs.StringVar(&rf.reportFile, "report-file", "", "write the run report as JSON to this file")
 	fs.Var(&rf.contextWindow, "context-window", "hard context window in tokens (e.g. 64K, 2M)")
 	fs.Var(&rf.maxOutput, "max-output", "hard per-request output cap in tokens (e.g. 32K)")
+	fs.StringVar(&rf.imageModel, "image-model", "", "image generation model alias (e.g. z-image-turbo)")
 	return rf
 }
 
@@ -264,6 +267,9 @@ func cmdRun(args []string, multi bool) int {
 		value := int(rf.maxOutput)
 		cfg.Economy.MaxOutputTokens = &value
 	})
+	if err := applyImageModel(cfg, rf.imageModel); err != nil {
+		return fail(err)
+	}
 	if err := validateContextWindow(cfg); err != nil {
 		return fail(err)
 	}
@@ -379,6 +385,11 @@ func setupGateway(cfg *config.Config, runner *warden.Runner) (*gateway.Server, e
 			Env: []string{"WARDEN_CUSTOM_API_KEY"}, Protocol: registry.OpenAI,
 		}
 	}
+	if m, ok := registry.Resolve(cfg.ImageModel); ok && m.Type == "image" {
+		if p, ok := registry.ImageProvider(m); ok {
+			providers[p.ID] = p
+		}
+	}
 	gw, err := gateway.New(providers, runner.Lim, gateway.Options{
 		MaxWait:       20 * time.Second,
 		Headroom:      cfg.Run.OutputHeadroom,
@@ -393,6 +404,7 @@ func setupGateway(cfg *config.Config, runner *warden.Runner) (*gateway.Server, e
 	}
 	runner.GatewayURL = gw.URL
 	runner.GatewayToken = gw.Token
+	runner.Gateway = gw
 	return gw, nil
 }
 
@@ -436,6 +448,21 @@ func isInteractive() bool {
 	return isatty.IsTerminal(os.Stdin.Fd()) && isatty.IsTerminal(os.Stdout.Fd())
 }
 
+func applyImageModel(cfg *config.Config, name string) error {
+	if strings.TrimSpace(name) == "" {
+		name = cfg.ImageModel
+	}
+	if strings.TrimSpace(name) == "" {
+		return nil
+	}
+	m, ok := registry.Resolve(name)
+	if !ok || m.Type != "image" {
+		return fmt.Errorf("image model %q is not an image model (try z-image-turbo)", name)
+	}
+	cfg.ImageModel = m.Alias
+	return nil
+}
+
 func cmdTUI(args []string) int {
 	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -475,6 +502,9 @@ func cmdTUI(args []string) int {
 		return fail(fmt.Errorf("--base-url requires -m <model> or a configured model"))
 	}
 	if err := applyOverrides(cfg, rf); err != nil {
+		return fail(err)
+	}
+	if err := applyImageModel(cfg, rf.imageModel); err != nil {
 		return fail(err)
 	}
 	fs.Visit(func(f *flag.Flag) {
@@ -1037,6 +1067,13 @@ func cmdValidate(args []string) int {
 			name, l.RPM, l.TPM, l.RPD, l.TPD, p.Input, p.Output)
 	}
 	fmt.Printf("subagents: model=%s fallback=%s\n", coalesce(cfg.Subagents.Model, "-"), coalesce(cfg.Subagents.FallbackModel, "-"))
+	if cfg.ImageModel != "" {
+		if m, ok := registry.Resolve(cfg.ImageModel); ok {
+			fmt.Printf("image_model: %s (%s, $%.3f/image)\n", m.Alias, m.Label, m.Price.Image)
+		} else {
+			fmt.Printf("image_model: %s\n", cfg.ImageModel)
+		}
+	}
 	fmt.Printf("economy: mode=%s output_cap=%d input_cap=%d context_window=%d\n",
 		cfg.Economy.Mode, cfg.Economy.OutputCap(), cfg.Economy.MaxInputTokens, cfg.ContextWindow)
 	fmt.Printf("gateway: always on (free-tier direct)\n")
@@ -1068,11 +1105,13 @@ func resolveModelRef(name string) string {
 }
 
 type publicModel struct {
-	Alias   string  `json:"alias"`
-	Label   string  `json:"label"`
-	Context int     `json:"context"`
-	Input   float64 `json:"input_per_million"`
-	Output  float64 `json:"output_per_million"`
+	Alias      string  `json:"alias"`
+	Label      string  `json:"label"`
+	Type       string  `json:"type,omitempty"`
+	Context    int     `json:"context"`
+	Input      float64 `json:"input_per_million"`
+	Output     float64 `json:"output_per_million"`
+	ImagePrice float64 `json:"image_price,omitempty"`
 }
 
 func cmdModels(args []string) int {
@@ -1101,6 +1140,11 @@ func cmdModels(args []string) int {
 				fmt.Println(string(raw))
 				return 0
 			}
+			if e.Type == "image" {
+				fmt.Printf("alias:   %s\nlabel:   %s\ntype:    image\nprice:   $%.3f/image\n",
+					e.Alias, e.Label, e.ImagePrice)
+				return 0
+			}
 			fmt.Printf("alias:   %s\nlabel:   %s\ncontext: %s\ninput:   $%.2f/M\noutput:  $%.2f/M\n",
 				e.Alias, e.Label, fmtContext(e.Context), e.Input, e.Output)
 			return 0
@@ -1113,9 +1157,20 @@ func cmdModels(args []string) int {
 		return 0
 	}
 	fmt.Printf("%-22s %-30s %8s %10s %10s\n", "ALIAS", "LABEL", "CTX", "$IN/M", "$OUT/M")
+	var images []publicModel
 	for _, e := range entries {
+		if e.Type == "image" {
+			images = append(images, e)
+			continue
+		}
 		fmt.Printf("%-22s %-30s %8s %10.2f %10.2f\n",
 			e.Alias, e.Label, fmtContext(e.Context), e.Input, e.Output)
+	}
+	if len(images) > 0 {
+		fmt.Printf("\nIMAGE MODELS\n%-22s %-30s %12s\n", "ALIAS", "LABEL", "$IMAGE")
+		for _, e := range images {
+			fmt.Printf("%-22s %-30s %12.3f\n", e.Alias, e.Label, e.ImagePrice)
+		}
 	}
 	return 0
 }
@@ -1134,8 +1189,8 @@ func publicModels(all bool) []publicModel {
 
 func toPublicModel(m registry.Model) publicModel {
 	return publicModel{
-		Alias: m.Alias, Label: m.Label, Context: m.Context,
-		Input: m.Price.Input, Output: m.Price.Output,
+		Alias: m.Alias, Label: m.Label, Type: m.Type, Context: m.Context,
+		Input: m.Price.Input, Output: m.Price.Output, ImagePrice: m.Price.Image,
 	}
 }
 

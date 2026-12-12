@@ -39,6 +39,7 @@ type Model struct {
 	EngineModel    string   // upstream model id (internal)
 	PublicModel    string   // optional public model name (defaults to EngineModel)
 	PublicAliases  []string // optional extra public names (e.g. legacy refs)
+	Type           string   // chat (default) or image
 	Context        int
 	Price          config.Pricing
 	Limits         config.Limits
@@ -152,6 +153,14 @@ var models = []Model{
 	{Alias: "claude-opus", Label: "Claude Opus 5", Provider: "anthropic",
 		EngineProvider: "anthropic", EngineModel: "claude-opus-5",
 		Context: 1000000, Price: config.Pricing{Input: 5, Output: 25, CacheRead: 0.5, CacheWrite: 6.25}},
+
+	// Image generation. The public provider is SiliconFlow; the internal
+	// provider is a separate one so injecting the image model never replaces
+	// SiliconFlow's chat models in the engine catalog.
+	{Alias: "z-image-turbo", Label: "Z-Image Turbo", Provider: "siliconflow",
+		EngineProvider: "siliconflow-images", EngineModel: "Tongyi-MAI/Z-Image-Turbo",
+		Type: "image", Price: config.Pricing{Image: 0.005},
+		Limits: config.Limits{RPM: 20}},
 }
 
 // Providers returns all providers sorted by id.
@@ -282,6 +291,25 @@ func PublicName(ref string) string {
 		return m.Alias
 	}
 	return ref
+}
+
+// ImageProvider returns the hidden engine provider used for an image model.
+func ImageProvider(m Model) (Provider, bool) {
+	if m.Type != "image" {
+		return Provider{}, false
+	}
+	base, ok := providers[m.Provider]
+	if !ok || m.EngineProvider == "" {
+		return Provider{}, false
+	}
+	base.ID = m.EngineProvider
+	base.Name = base.Name + " Images"
+	return base, true
+}
+
+// ImagePriceFor returns the USD price per image for a model reference.
+func ImagePriceFor(ref string) float64 {
+	return PriceFor(ref).Image
 }
 
 // ContextFor returns the context window for an internal reference.

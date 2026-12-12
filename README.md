@@ -171,6 +171,7 @@ Common flags for `run` / `agents`:
 | `--subagents-model <alias>` | Model used by subagents. |
 | `--subagents-fallback <alias>` | Subagent fallback model. |
 | `--report-file <file>` | Write the run report as JSON while still streaming text. |
+| `--image-model <alias>` | Enable the native image tool with this image model (e.g. `z-image-turbo`). |
 
 `models` accepts `--all` (include models whose provider key is not set) and
 `--json`. `providers` accepts `--json`. Neither needs a configuration file.
@@ -257,6 +258,28 @@ administrative use. A reference may carry a reasoning variant suffix, for
 example `siliconflow/zai-org/GLM-5.3-Flash#high`, `free-tier/glm-5.3-flash#low`
 or `free-glm#low`. The suffix is preserved for the engine and ignored when
 resolving the model, its price and its limits.
+
+### Image generation
+
+The engine's native image tool is off by default. Attach an image model to a
+run or to the interactive session:
+
+```bash
+open-warden run -m qwen-coder-30b --image-model z-image-turbo "Draw a lighthouse"
+open-warden tui -m qwen-coder-30b --image-model z-image-turbo
+```
+
+The default alias is `z-image-turbo`, which maps to
+`siliconflow/Tongyi-MAI/Z-Image-Turbo` (text input, image output,
+**US$ 0.005/image**). It is listed by `open-warden models` under `IMAGE MODELS`.
+The image provider is a separate internal provider routed through the gateway,
+so injecting the image model never replaces SiliconFlow's chat models.
+
+Image requests are admitted against the model's RPM window, counted by the
+gateway and added to the run/session cost and budget. The report includes
+`images` and `image_cost`; the TUI shows the count and cost in the consumption
+panel. Without `--image-model` (or `image_model` in the config), the image tool
+stays disabled.
 
 ### One-off endpoint without config
 
@@ -365,6 +388,10 @@ fallbacks:
   - deepseek-flash
 budget: 2.00
 
+# Optional native image generation. The default alias is z-image-turbo
+# (siliconflow/Tongyi-MAI/Z-Image-Turbo, $0.005/image).
+# image_model: z-image-turbo
+
 subagents:
   model: free-glm
   fallback_model: deepseek-flash
@@ -432,16 +459,17 @@ Economy mode adds prevention rules on top:
 | `generous` | selective reads, summaries, artifacts | 200 lines / 20 KB | keep 32k / buffer 64k |
 | `aggressive` | stricter | 100 lines / 10 KB | keep 4k / buffer 8k |
 
-When economy is on, `question`, `execute` and `experimental_image_generate`
-are disabled by default. Removing a tool also removes its JSON schema and, for
+When economy is on, `question`, `execute`, the engine's management/automation
+tools, video generation and image generation (unless `image_model` is set) are
+disabled by default. Removing a tool also removes its JSON schema and, for
 `execute`, the Code Mode catalog from the system prompt. On the current engine
 that is about **1.2k fewer tokens per request**. Set `economy.disable_tools: []`
-to keep them, or list specific tools:
+to keep everything, or list specific tools:
 
 ```yaml
 economy:
   mode: balanced
-  disable_tools: [question, execute, experimental_image_generate]
+  disable_tools: [question, execute, generate_image, generate_video]
 ```
 
 ### Input compaction
@@ -617,6 +645,7 @@ by model:
 fallback events:
   [main] siliconflow/... → deepseek/deepseek-flash (12:03:11) reason=rate_limit
 input compaction: results=8 bytes=120000→18000 saved_tokens≈25500
+images: count=2 cost=$0.0100
 duration: 84.2s
 ```
 

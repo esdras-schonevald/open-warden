@@ -79,6 +79,8 @@ type Snapshot struct {
 	Budget    float64
 	Cost      float64
 	Usage     *usage.Report
+	Images    int
+	ImageCost float64
 	Windows   []ModelWindow
 	Fallbacks []report.FallbackEvent
 	RateWaits int
@@ -110,6 +112,8 @@ type Session struct {
 	turns      int
 	budget     float64
 	spent      float64
+	imageBase  float64
+	imageCount int
 	usage      *usage.Report
 	fallbacks  []report.FallbackEvent
 	rateWaits  int
@@ -183,22 +187,25 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 	if budget <= 0 {
 		budget = r.Cfg.Budget
 	}
+	imageBase, imageCount := r.imageSnapshot()
 	s := &Session{
-		Runner:    r,
-		Options:   opts,
-		Cfg:       r.Cfg,
-		ID:        id,
-		Started:   time.Now(),
-		server:    srv,
-		cleanup:   cleanup,
-		chain:     chain,
-		ephemeral: !opts.KeepSession,
-		ctx:       sctx,
-		cancel:    cancel,
-		events:    make(chan SessionEvent, 256),
-		model:     primary,
-		status:    "idle",
-		budget:    budget,
+		Runner:     r,
+		Options:    opts,
+		Cfg:        r.Cfg,
+		ID:         id,
+		Started:    time.Now(),
+		server:     srv,
+		cleanup:    cleanup,
+		chain:      chain,
+		ephemeral:  !opts.KeepSession,
+		ctx:        sctx,
+		cancel:     cancel,
+		events:     make(chan SessionEvent, 256),
+		model:      primary,
+		status:     "idle",
+		budget:     budget,
+		imageBase:  imageBase,
+		imageCount: imageCount,
 	}
 	evCtx, evCancel := context.WithCancel(sctx)
 	s.evCancel = evCancel
@@ -229,7 +236,8 @@ func (r *Runner) prepareEngineConfig(primary string) ([]string, func(), error) {
 		Subagents:    pol,
 		Providers:    r.providerOverrides(),
 		Economy:      &r.Cfg.Economy,
-		DisableTools: r.Cfg.Economy.DisableTools,
+		DisableTools: r.disabledTools(),
+		ImageModel:   r.engineImageModel(),
 	})
 }
 
@@ -389,6 +397,7 @@ func (s *Session) SetBudget(usd float64) {
 func (s *Session) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	imageCost, images := s.Runner.imageDelta(s.imageBase, s.imageCount)
 	out := Snapshot{
 		SessionID: s.ID,
 		Model:     registry.PublicName(s.model),
@@ -398,6 +407,8 @@ func (s *Session) Snapshot() Snapshot {
 		Budget:    s.budget,
 		Cost:      s.spent,
 		Usage:     s.usage,
+		Images:    images,
+		ImageCost: imageCost,
 		Fallbacks: append([]report.FallbackEvent(nil), s.fallbacks...),
 		RateWaits: s.rateWaits,
 	}
@@ -728,10 +739,12 @@ func (s *Session) watchBudget(ctx context.Context) {
 			if rep == nil {
 				continue
 			}
+			imageCost, _ := s.Runner.imageDelta(s.imageBase, s.imageCount)
+			total := rep.Total.Cost + imageCost
 			s.mu.Lock()
 			s.usage = rep
-			if rep.Total.Cost > s.spent {
-				s.spent = rep.Total.Cost
+			if total > s.spent {
+				s.spent = total
 			}
 			over := s.budget > 0 && s.spent >= s.budget
 			s.mu.Unlock()

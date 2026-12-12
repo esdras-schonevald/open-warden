@@ -10,6 +10,10 @@
 # Model alias from `open-warden models` (or a provider/model reference).
 model: qwen-coder-30b
 
+# Optional native image generation tool. Default alias: z-image-turbo
+# (siliconflow/Tongyi-MAI/Z-Image-Turbo, $0.005/image).
+# image_model: z-image-turbo
+
 # Ordered fallback chain.
 fallbacks:
   - glm-5.3-flash
@@ -49,7 +53,7 @@ economy:
   input_compaction: balanced
   # Tools removed from the agent (their schemas and the Code Mode catalog are
   # removed from the system prompt too). Set [] to keep everything.
-  # disable_tools: [question, execute, experimental_image_generate]
+  # disable_tools: [question, execute, generate_image, generate_video]
   # Optional explicit overrides (defaults come from the mode):
   # tool_output: {max_lines: 200, max_bytes: 20480}
   # compaction: {auto: true, keep_tokens: 8000, buffer: 16000}

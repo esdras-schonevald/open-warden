@@ -49,6 +49,8 @@ type Server struct {
 	inputBytesAfter  int64
 	inputTokensSaved int
 	storedOutputs    int
+	images           int
+	imageCost        float64
 	compaction       economy.Options
 	http             *http.Client
 	ln               net.Listener
@@ -174,17 +176,19 @@ func (s *Server) Truncated() int {
 
 // Stats is a point-in-time snapshot of gateway enforcement counters.
 type Stats struct {
-	Requests         int   `json:"requests"`
-	Capped           int   `json:"capped"`
-	Truncated        int   `json:"truncated"`
-	Trimmed          int   `json:"trimmed_messages"`
-	TrimmedTokens    int   `json:"trimmed_tokens"`
-	EffectiveOutput  int   `json:"effective_output"`
-	CompactedResults int   `json:"compacted_results"`
-	InputBytesBefore int64 `json:"input_bytes_before"`
-	InputBytesAfter  int64 `json:"input_bytes_after"`
-	InputTokensSaved int   `json:"input_tokens_saved"`
-	StoredOutputs    int   `json:"stored_outputs"`
+	Requests         int     `json:"requests"`
+	Capped           int     `json:"capped"`
+	Truncated        int     `json:"truncated"`
+	Trimmed          int     `json:"trimmed_messages"`
+	TrimmedTokens    int     `json:"trimmed_tokens"`
+	EffectiveOutput  int     `json:"effective_output"`
+	CompactedResults int     `json:"compacted_results"`
+	InputBytesBefore int64   `json:"input_bytes_before"`
+	InputBytesAfter  int64   `json:"input_bytes_after"`
+	InputTokensSaved int     `json:"input_tokens_saved"`
+	StoredOutputs    int     `json:"stored_outputs"`
+	Images           int     `json:"images"`
+	ImageCost        float64 `json:"image_cost"`
 }
 
 // Stats returns the gateway counters in one lock.
@@ -203,6 +207,8 @@ func (s *Server) Stats() Stats {
 		InputBytesAfter:  s.inputBytesAfter,
 		InputTokensSaved: s.inputTokensSaved,
 		StoredOutputs:    s.storedOutputs,
+		Images:           s.images,
+		ImageCost:        s.imageCost,
 	}
 }
 
@@ -255,11 +261,12 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "missing model")
 		return
 	}
+	isImage := strings.Contains(r.URL.Path, "/images/")
 	if stream {
 		body = ensureStreamUsage(body, streamOpts)
 	}
 	outputCap := s.maxOutput
-	if s.contextWindow > 0 && model != "" {
+	if s.contextWindow > 0 && model != "" && !isImage {
 		window, windowErr := applyContextWindow(body, prov.Protocol, s.contextWindow, s.maxOutput)
 		if windowErr != nil {
 			writeError(w, http.StatusRequestEntityTooLarge, "context_overflow", windowErr.Error())
@@ -273,13 +280,13 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.effectiveOutput = window.effectiveOutput
 		s.mu.Unlock()
 	}
-	if s.compaction.Mode != "" && s.compaction.Mode != economy.ModeOff && model != "" {
+	if s.compaction.Mode != "" && s.compaction.Mode != economy.ModeOff && model != "" && !isImage {
 		if compacted, stats := economy.CompactBody(body, string(prov.Protocol), s.compaction); stats.Changed {
 			body = compacted
 			s.recordCompaction(stats)
 		}
 	}
-	if outputCap > 0 && model != "" {
+	if outputCap > 0 && model != "" && !isImage {
 		var capped bool
 		body, capped = applyOutputCap(body, r.URL.Path, prov.Protocol, outputCap)
 		if capped {
@@ -292,17 +299,22 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	est := 0
 	var reservedAt time.Time
 	if model != "" {
-		if limit := s.maxInput; limit > 0 && estimateInput(body) > limit {
-			writeError(w, http.StatusRequestEntityTooLarge, "context_overflow",
-				"request exceeds the configured input token limit; reduce the context or enable compaction")
-			return
+		if !isImage {
+			if limit := s.maxInput; limit > 0 && estimateInput(body) > limit {
+				writeError(w, http.StatusRequestEntityTooLarge, "context_overflow",
+					"request exceeds the configured input token limit; reduce the context or enable compaction")
+				return
+			}
+			if ctxLen := registry.ContextFor(limitKey(providerID, model)); ctxLen > 0 && estimateInput(body) > ctxLen {
+				writeError(w, http.StatusRequestEntityTooLarge, "context_overflow",
+					"request exceeds the model context window; reduce the context or enable compaction")
+				return
+			}
 		}
-		if ctxLen := registry.ContextFor(limitKey(providerID, model)); ctxLen > 0 && estimateInput(body) > ctxLen {
-			writeError(w, http.StatusRequestEntityTooLarge, "context_overflow",
-				"request exceeds the model context window; reduce the context or enable compaction")
-			return
+		est = 0
+		if !isImage {
+			est = estimateTokens(body, s.headroom)
 		}
-		est = estimateTokens(body, s.headroom)
 		admitted, at := s.admit(r.Context(), providerID, model, est)
 		if !admitted {
 			writeError(w, http.StatusTooManyRequests, "rate_limit_exceeded",
@@ -368,8 +380,15 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.truncated++
 		s.mu.Unlock()
 	}
-	if actual.Total() > 0 && model != "" {
+	if actual.Total() > 0 && model != "" && !isImage {
 		s.lim.Adjust(limitKey(providerID, model), reservedAt, actual.Total())
+	}
+	if isImage && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		price := registry.ImagePriceFor(limitKey(providerID, model))
+		s.mu.Lock()
+		s.images++
+		s.imageCost += price
+		s.mu.Unlock()
 	}
 	s.mu.Lock()
 	s.requests++

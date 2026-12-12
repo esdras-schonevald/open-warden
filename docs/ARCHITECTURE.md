@@ -71,6 +71,18 @@ The managed free tier is the only direct path (attestation requires the engine
 client). Everything else is proxied. The gateway binds loopback and requires a
 per-process token (`x-warden-gateway`).
 
+## Image generation
+
+When `image_model` is set, warden injects a separate internal provider
+(`siliconflow-images`) that points at the gateway and declares the image model
+with `type: image` and text-in/image-out capabilities. The engine's native image
+tool is enabled through `experimental.image_generate.model`; the tool stays in
+the disabled-tools list when no image model is configured. Image requests are
+proxied like any other provider call but skip the chat output cap and context
+trim, are admitted by RPM with zero token weight, and add the registry
+per-image price to the gateway's image counters. The run budget poller, report
+and TUI include that cost.
+
 ## Token economy
 
 Economy is application policy, not user prompt text:

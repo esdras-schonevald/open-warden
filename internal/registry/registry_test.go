@@ -144,3 +144,26 @@ func TestFreeTierRefsAndVariants(t *testing.T) {
 		t.Fatalf("alias engine ref: %s", got)
 	}
 }
+
+func TestImageModel(t *testing.T) {
+	m, ok := Resolve("z-image-turbo")
+	if !ok || m.Type != "image" {
+		t.Fatalf("image model not resolved: %+v", m)
+	}
+	if m.Ref() != "siliconflow-images/Tongyi-MAI/Z-Image-Turbo" {
+		t.Fatalf("engine ref = %s", m.Ref())
+	}
+	if m.PublicRef() != "siliconflow/Tongyi-MAI/Z-Image-Turbo" {
+		t.Fatalf("public ref = %s", m.PublicRef())
+	}
+	if got := EngineRef("siliconflow/Tongyi-MAI/Z-Image-Turbo"); got != "siliconflow-images/Tongyi-MAI/Z-Image-Turbo" {
+		t.Fatalf("engine ref mapping = %s", got)
+	}
+	p, ok := ImageProvider(m)
+	if !ok || p.ID != "siliconflow-images" || p.Upstream != "https://api.siliconflow.com/v1" {
+		t.Fatalf("image provider = %+v", p)
+	}
+	if got := ImagePriceFor(m.Alias); got != 0.005 {
+		t.Fatalf("image price = %v", got)
+	}
+}

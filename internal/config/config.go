@@ -10,13 +10,14 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Pricing expresses USD per 1M tokens.
+// Pricing expresses USD per 1M tokens; Image is USD per generated image.
 type Pricing struct {
 	Input      float64 `yaml:"input"`
 	Output     float64 `yaml:"output"`
 	Reasoning  float64 `yaml:"reasoning"`
 	CacheRead  float64 `yaml:"cache_read"`
 	CacheWrite float64 `yaml:"cache_write"`
+	Image      float64 `yaml:"image"`
 }
 
 // Limits holds proactive rate limits applied per model.
@@ -169,7 +170,10 @@ type Config struct {
 	Economy       Economy        `yaml:"economy"`
 	ContextWindow Tokens         `yaml:"context_window"`
 	StateFile     string         `yaml:"state_file"`
-	Instruction   string         `yaml:"-"`
+	// ImageModel enables the engine's native image-generation tool and selects
+	// the public image-model alias (default: z-image-turbo).
+	ImageModel  string `yaml:"image_model"`
+	Instruction string `yaml:"-"`
 }
 
 // FallbackPolicy lists triggers handled by the fallback chain.
@@ -286,7 +290,16 @@ func (e *Economy) Defaults() {
 		return
 	}
 	if e.DisableTools == nil {
-		e.DisableTools = []string{"question", "execute", "experimental_image_generate"}
+		e.DisableTools = []string{
+			"question", "execute",
+			"experimental_image_generate", "generate_image", "generate_video",
+			"automation_create", "automation_delete", "automation_list",
+			"automation_pause", "automation_resume", "classify",
+			"opencode_list_mcp_events", "opencode_list_mcp_resources", "opencode_models",
+			"opencode_read_mcp_resource", "opencode_session_interrupt",
+			"opencode_session_move", "opencode_session_rename",
+			"opencode_worktree_create", "opencode_worktree_list", "opencode_worktree_remove",
+		}
 	}
 	if e.ToolOutput == nil {
 		if e.Mode == "aggressive" {

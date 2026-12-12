@@ -51,6 +51,8 @@ type RunRecord struct {
 	SubCacheWrite  int       `json:"subagent_tokens_cache_write"`
 	Requests       int       `json:"requests"`
 	Cost           float64   `json:"cost"`
+	Images         int       `json:"images,omitempty"`
+	ImageCost      float64   `json:"image_cost,omitempty"`
 	Budget         float64   `json:"budget"`
 	BudgetExceeded bool      `json:"budget_exceeded"`
 	Fallbacks      []string  `json:"fallback_events"`
