@@ -33,7 +33,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
-var version = "0.12.1"
+var version = "0.12.2"
 
 func main() {
 	os.Exit(run(os.Args[1:]))

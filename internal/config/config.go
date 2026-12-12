@@ -159,6 +159,26 @@ type RunOptions struct {
 // Auto reports whether tool permissions are auto-approved (default true).
 func (r RunOptions) Auto() bool { return r.AutoApprove == nil || *r.AutoApprove }
 
+// MCPServer describes one optional MCP server. The schema is warden-owned and
+// translated to the engine's MCP configuration. Extra carries advanced fields
+// that warden does not model; core fields win over Extra.
+type MCPServer struct {
+	Transport string            `yaml:"transport"` // local | remote (inferred when empty)
+	URL       string            `yaml:"url"`
+	Command   []string          `yaml:"command"`
+	Headers   map[string]string `yaml:"headers"`
+	Env       map[string]string `yaml:"env"`
+	CWD       string            `yaml:"cwd"`
+	Enabled   *bool             `yaml:"enabled"`
+	CodeMode  *bool             `yaml:"code_mode"`
+	Extra     map[string]any    `yaml:"extra"`
+}
+
+// MCP carries optional Model Context Protocol servers.
+type MCP struct {
+	Servers map[string]MCPServer `yaml:"servers"`
+}
+
 // Config is the top-level warden configuration.
 type Config struct {
 	EngineBin     string         `yaml:"engine_bin"`
@@ -176,6 +196,7 @@ type Config struct {
 	// ImageModel enables the engine's native image-generation tool and selects
 	// the public image-model alias (default: z-image-turbo).
 	ImageModel  string `yaml:"image_model"`
+	MCP         *MCP   `yaml:"mcp"`
 	Instruction string `yaml:"-"`
 }
 
@@ -273,6 +294,33 @@ func (c *Config) Validate() error {
 	}
 	if c.Economy.MaxOutputTokens != nil && *c.Economy.MaxOutputTokens < 0 {
 		return fmt.Errorf("config: economy.max_output_tokens must not be negative")
+	}
+	if c.MCP != nil {
+		for name, server := range c.MCP.Servers {
+			transport := strings.ToLower(strings.TrimSpace(server.Transport))
+			if transport == "" {
+				switch {
+				case server.URL != "" && len(server.Command) > 0:
+					return fmt.Errorf("config: mcp server %q has both url and command; set transport explicitly", name)
+				case server.URL != "":
+					transport = "remote"
+				case len(server.Command) > 0:
+					transport = "local"
+				}
+			}
+			switch transport {
+			case "local":
+				if len(server.Command) == 0 {
+					return fmt.Errorf("config: mcp server %q is local but has no command", name)
+				}
+			case "remote":
+				if server.URL == "" {
+					return fmt.Errorf("config: mcp server %q is remote but has no url", name)
+				}
+			default:
+				return fmt.Errorf("config: mcp server %q transport must be local or remote", name)
+			}
+		}
 	}
 	return nil
 }

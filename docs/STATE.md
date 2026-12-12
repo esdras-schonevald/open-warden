@@ -1,10 +1,10 @@
 # Project state
 
-Last updated: 2026-12-12 (0.12.1 token accounting by tool).
+Last updated: 2026-12-12 (0.12.2 general MCP).
 
 ## Current version
 
-`0.12.1` (the repository tags up to `v0.8.3`; 0.12.x is the next minor line).
+`0.12.2` (the repository tags up to `v0.8.3`; 0.12.x is the next minor line).
 
 ## Delivered
 
@@ -143,6 +143,19 @@ Last updated: 2026-12-12 (0.12.1 token accounting by tool).
 - This is the measurement needed to decide whether external Headroom/ContextMode
   integrations add value over the native compaction.
 
+### 0.12.2 — general MCP
+
+- Warden-owned `mcp.servers` schema: `transport` (local/remote, inferred),
+  `url`, `command`, `headers`, `env`, `cwd`, `enabled`, `code_mode` and an
+  `extra` escape hatch.
+- Translated to the engine's `mcp.servers`; `${VAR}` is expanded from the
+  environment at config generation (never logged).
+- `code_mode` follows the effective Code Mode by default: true in full/repl,
+  false in off; explicit values win. With Code Mode on, MCP tools are exposed
+  through the `execute` catalog, enabling chained MCP workflows.
+- Config validation rejects ambiguous or incomplete servers.
+- Playwright/Sentry examples documented; Node/Chromium are not bundled.
+
 ## Verification
 
 - `go test ./...` and `go vet ./...` pass.
@@ -172,6 +185,9 @@ Last updated: 2026-12-12 (0.12.1 token accounting by tool).
   `execute` session test (2.5.1), TUI default-full smoke test, and the 5x5 KB
   request-byte benchmark.
 - Token accounting: economy/gateway/report/UI tests for the by-tool map.
+- MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
+  enabled, code_mode default/override, extra) and engine config injection tests.
+  No live third-party MCP server is exercised in the hermetic suite.
 
 ## Known limitations
 
@@ -198,7 +214,6 @@ Last updated: 2026-12-12 (0.12.1 token accounting by tool).
 
 ## Next
 
-0.12.2 — general MCP passthrough with a thin warden schema (plus `extra`),
-Playwright as an example, and MCP + Code Mode composition. Then evaluate
-external Headroom/ContextMode using the 0.12.1 by-tool data. See
-`docs/ROADMAP.md`.
+0.13.0 — evaluate external Headroom/ContextMode using the 0.12.1 by-tool data;
+build an optional passthrough only if the measured gap justifies the
+runtime/licence. See `docs/ROADMAP.md`.

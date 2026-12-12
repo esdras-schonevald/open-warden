@@ -157,3 +157,36 @@ func TestParseTokens(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPValidate(t *testing.T) {
+	enabled := true
+	c := &Config{Model: "x", MCP: &MCP{Servers: map[string]MCPServer{
+		"local":    {Command: []string{"npx", "server"}},
+		"remote":   {URL: "https://mcp.example"},
+		"explicit": {Transport: "local", Command: []string{"cmd"}},
+		"off":      {URL: "https://mcp.example", Enabled: &enabled},
+	}}}
+	c.Defaults()
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	c.MCP.Servers["bad"] = MCPServer{URL: "https://x", Command: []string{"cmd"}}
+	if err := c.Validate(); err == nil {
+		t.Fatal("ambiguous mcp server must fail")
+	}
+	delete(c.MCP.Servers, "bad")
+	c.MCP.Servers["bad"] = MCPServer{Transport: "local"}
+	if err := c.Validate(); err == nil {
+		t.Fatal("local without command must fail")
+	}
+	delete(c.MCP.Servers, "bad")
+	c.MCP.Servers["bad"] = MCPServer{Transport: "remote"}
+	if err := c.Validate(); err == nil {
+		t.Fatal("remote without url must fail")
+	}
+	delete(c.MCP.Servers, "bad")
+	c.MCP.Servers["bad"] = MCPServer{Transport: "carrier-pigeon"}
+	if err := c.Validate(); err == nil {
+		t.Fatal("invalid transport must fail")
+	}
+}

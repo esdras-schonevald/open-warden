@@ -10,6 +10,20 @@
 # Model alias from `open-warden models` (or a provider/model reference).
 model: qwen-coder-30b
 
+# Optional MCP servers (general, not only Playwright). Warden translates this
+# to the engine's MCP configuration; it does not bundle Node/Chromium.
+# mcp:
+#   servers:
+#     playwright:
+#       transport: local
+#       command: ["npx", "-y", "@playwright/mcp@latest"]
+#       code_mode: true
+#     sentry:
+#       transport: remote
+#       url: https://mcp.sentry.dev/mcp
+#       headers:
+#         Authorization: "Bearer ${SENTRY_TOKEN}"
+
 # Optional native image generation tool. Default alias: z-image-turbo
 # (siliconflow/Tongyi-MAI/Z-Image-Turbo, $0.005/image).
 # image_model: z-image-turbo

@@ -269,3 +269,34 @@ func TestPrepareConfigCodeMode(t *testing.T) {
 		}
 	}
 }
+
+func TestPrepareConfigMCP(t *testing.T) {
+	env, cleanup, err := PrepareConfig(ConfigOptions{
+		MCP: map[string]any{
+			"playwright": map[string]any{"type": "local", "command": []string{"npx", "@playwright/mcp"}, "codemode": true},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	var path string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "OPENCODE_CONFIG=") {
+			path = strings.TrimPrefix(kv, "OPENCODE_CONFIG=")
+		}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	mcp, _ := doc["mcp"].(map[string]any)
+	servers, _ := mcp["servers"].(map[string]any)
+	if _, ok := servers["playwright"]; !ok {
+		t.Fatalf("mcp server missing: %s", raw)
+	}
+}

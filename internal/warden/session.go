@@ -239,6 +239,7 @@ func (r *Runner) prepareEngineConfig(primary string) ([]string, func(), error) {
 		DisableTools: r.disabledTools(),
 		ImageModel:   r.engineImageModel(),
 		CodeMode:     r.Cfg.Economy.CodeMode,
+		MCP:          r.mcpServers(),
 	})
 }
 

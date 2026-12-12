@@ -84,6 +84,18 @@ defaults to `full`; `--codemode`/`--no-codemode` override. `execute` is removed
 from the disabled-tools list in Code Mode. The catalog prompt is larger than
 the direct-tools prompt, so simple one-shot tasks should stay off.
 
+## MCP
+
+Warden exposes a small, engine-owned `mcp.servers` schema (local/remote
+transport, command/url, headers, env, cwd, enabled, code_mode, plus an `extra`
+escape hatch). It is translated to the engine's MCP configuration; the engine
+name and field vocabulary stay internal. `${VAR}` is expanded from the
+environment at generation time and never logged. `code_mode` follows the
+effective Code Mode by default (true in full/repl, false in off), so MCP tools
+are either cataloged through `execute` or exposed directly. Warden never
+installs or sandboxes the MCP server; Playwright/Node/Chromium are the user's
+responsibility.
+
 ## Image generation
 
 When `image_model` is set, warden injects a separate internal provider

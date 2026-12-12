@@ -340,3 +340,52 @@ func containsTool(list []string, want string) bool {
 	}
 	return false
 }
+
+func TestMCPServersMapping(t *testing.T) {
+	t.Setenv("MCP_TOKEN", "secret-value")
+	on := true
+	off := false
+	cfg := &config.Config{
+		Model:     "qwen-coder-30b",
+		StateFile: t.TempDir() + "/state.json",
+		MCP: &config.MCP{Servers: map[string]config.MCPServer{
+			"browser": {
+				Transport: "local",
+				Command:   []string{"npx", "-y", "@playwright/mcp"},
+				Env:       map[string]string{"TOKEN": "${MCP_TOKEN}"},
+				CWD:       "/tmp",
+				Extra:     map[string]any{"pool": true},
+			},
+			"remote": {
+				URL:      "https://mcp.example/${MCP_TOKEN}",
+				Headers:  map[string]string{"Authorization": "Bearer ${MCP_TOKEN}"},
+				Enabled:  &off,
+				CodeMode: &on,
+			},
+		}},
+	}
+	cfg.Defaults()
+	cfg.Economy.CodeMode = "full"
+	r := &Runner{Cfg: cfg}
+	servers := r.mcpServers()
+	local := servers["browser"].(map[string]any)
+	if local["type"] != "local" || local["codemode"] != true || local["disabled"] != false || local["pool"] != true {
+		t.Fatalf("local server: %+v", local)
+	}
+	env := local["environment"].(map[string]string)
+	if env["TOKEN"] != "secret-value" {
+		t.Fatalf("env not expanded: %+v", env)
+	}
+	remote := servers["remote"].(map[string]any)
+	if remote["type"] != "remote" || remote["disabled"] != true || remote["codemode"] != true {
+		t.Fatalf("remote server: %+v", remote)
+	}
+	if remote["url"] != "https://mcp.example/secret-value" {
+		t.Fatalf("url not expanded: %v", remote["url"])
+	}
+	cfg.Economy.CodeMode = "off"
+	local = r.mcpServers()["browser"].(map[string]any)
+	if local["codemode"] != false {
+		t.Fatalf("codemode should follow off mode: %+v", local)
+	}
+}

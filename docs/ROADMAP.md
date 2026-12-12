@@ -29,7 +29,8 @@ actual consumption of every delivery in `docs/STATE.md` using
 | 0.11.1 | Image generation: `--image-model`, registry entry for `siliconflow/Tongyi-MAI/Z-Image-Turbo`, gateway image accounting, per-image budget/report | ≥ 2.2.2 | $1.00 | done |
 | 0.12.0 | Code Mode: `off/full/repl`, TUI default full, run default off with `--codemode`, engine gate 2.5.1, benchmark and session tests | 2.5.1 | $1.50 | done |
 | 0.12.1 | Token accounting by tool category (shell/read/web/subagent/MCP) in gateway stats, report and TUI | 2.5.1 | $0.50 | done |
-| 0.12.2 | General MCP passthrough (thin warden schema + escape hatch), Playwright as an example, MCP + Code Mode composition | 2.5.1 | $1.00 | next |
+| 0.12.2 | General MCP passthrough (thin warden schema + escape hatch), Playwright as an example, MCP + Code Mode composition | 2.5.1 | $1.00 | done |
+| 0.13.0 | Evaluate external Headroom/ContextMode using the 0.12.1 by-tool data; build an optional passthrough only if the measured gap justifies the runtime/licence | 2.5.1 | $0.50 | next |
 
 Envelope for all milestones above: **8.5–22.5M input tokens, 0.8–2.2M output
 tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
@@ -99,12 +100,26 @@ tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
 4. Unit tests cover the economy aggregation, gateway stats, report text and the
    TUI panel.
 
+## 0.12.2 acceptance criteria
+
+1. A warden-owned `mcp.servers` schema supports local and remote servers,
+   inferred transport, environment expansion, `enabled`, `code_mode` and an
+   `extra` escape hatch.
+2. The translation lands in the engine's `mcp.servers` config without exposing
+   engine-specific field names in the public schema.
+3. `code_mode` follows the effective Code Mode by default (true in full/repl,
+   false in off); explicit overrides are respected.
+4. Config validation rejects ambiguous/incomplete servers; unit tests cover the
+   mapping and engine config injection.
+5. Playwright is documented as an example only; Node/Chromium are not bundled.
+
 ## Open decisions
 
 - Side files default to `<state dir>/context/`; retention is implemented by
   `open-warden gc` (0.10.1).
 - The recall MCP is optional and deferred; the JSONL index plus the agent's
-  existing `read`/`grep`/`shell` tools cover recall for now.
+  existing `read`/`grep`/`shell` tools cover recall for now. General MCP servers
+  are now supported through the thin `mcp.servers` schema (0.12.2).
 - Full Code Mode is available in 2.5.1 behind `experimental.full_codemode` and
   is now implemented (0.12.0).
 - Image generation stays disabled by default until 0.11.1.

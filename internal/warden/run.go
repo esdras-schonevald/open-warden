@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -347,6 +348,7 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*report.Run, error) {
 			DisableTools: r.disabledTools(),
 			ImageModel:   r.engineImageModel(),
 			CodeMode:     r.Cfg.Economy.CodeMode,
+			MCP:          r.mcpServers(),
 		})
 		if err != nil {
 			return nil, fmt.Errorf("prepare engine config: %w", err)
@@ -760,6 +762,79 @@ func (r *Runner) applyPricingFloor(rep *usage.Report) {
 	if estimatedTotal > rep.Total.Cost {
 		rep.Total.Cost = estimatedTotal
 	}
+}
+
+var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+
+func expandEnv(s string) string {
+	return envRef.ReplaceAllStringFunc(s, func(match string) string {
+		name := strings.TrimSuffix(strings.TrimPrefix(match, "${"), "}")
+		return os.Getenv(name)
+	})
+}
+
+// mcpServers translates the warden MCP schema into the engine's mcp.servers.
+func (r *Runner) mcpServers() map[string]any {
+	if r.Cfg.MCP == nil || len(r.Cfg.MCP.Servers) == 0 {
+		return nil
+	}
+	codeMode := r.Cfg.Economy.CodeMode == "full" || r.Cfg.Economy.CodeMode == "repl"
+	out := map[string]any{}
+	for name, server := range r.Cfg.MCP.Servers {
+		transport := strings.ToLower(strings.TrimSpace(server.Transport))
+		if transport == "" {
+			if server.URL != "" {
+				transport = "remote"
+			} else {
+				transport = "local"
+			}
+		}
+		entry := map[string]any{}
+		for k, v := range server.Extra {
+			entry[k] = v
+		}
+		switch transport {
+		case "remote":
+			entry["type"] = "remote"
+			entry["url"] = expandEnv(server.URL)
+			if len(server.Headers) > 0 {
+				headers := map[string]string{}
+				for k, v := range server.Headers {
+					headers[k] = expandEnv(v)
+				}
+				entry["headers"] = headers
+			}
+		case "local":
+			entry["type"] = "local"
+			command := make([]string, 0, len(server.Command))
+			for _, part := range server.Command {
+				command = append(command, expandEnv(part))
+			}
+			entry["command"] = command
+			if len(server.Env) > 0 {
+				env := map[string]string{}
+				for k, v := range server.Env {
+					env[k] = expandEnv(v)
+				}
+				entry["environment"] = env
+			}
+			if server.CWD != "" {
+				entry["cwd"] = expandEnv(server.CWD)
+			}
+		}
+		enabled := true
+		if server.Enabled != nil {
+			enabled = *server.Enabled
+		}
+		entry["disabled"] = !enabled
+		useCodeMode := codeMode
+		if server.CodeMode != nil {
+			useCodeMode = *server.CodeMode
+		}
+		entry["codemode"] = useCodeMode
+		out[name] = entry
+	}
+	return out
 }
 
 func (r *Runner) imageSnapshot() (float64, int) {

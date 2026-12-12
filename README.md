@@ -216,6 +216,47 @@ benchmark with five 5 KB tool outputs showed **~80% fewer request bytes** with
 Code Mode (203,793 → 39,823 bytes; 7 → 3 requests). Tool outputs stay in the
 sandbox; only the script result reaches the model.
 
+## MCP servers
+
+Warden can connect optional [Model Context Protocol](https://modelcontextprotocol.io/)
+servers without bundling Playwright, Node or Chromium. The public schema is
+warden-owned and translated to the engine configuration; tools can be used
+directly or through Code Mode.
+
+```yaml
+mcp:
+  servers:
+    playwright:
+      transport: local
+      command: ["npx", "-y", "@playwright/mcp@latest"]
+      env:
+        PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      code_mode: true      # default: true when codemode is full/repl
+      enabled: true
+
+    sentry:
+      transport: remote
+      url: https://mcp.sentry.dev/mcp
+      headers:
+        Authorization: "Bearer ${SENTRY_TOKEN}"
+      extra:               # advanced engine fields, passed through
+        oauth: false
+```
+
+- `transport` is `local` or `remote`; it is inferred from `command`/`url` when
+  omitted.
+- `${VAR}` is expanded from the environment when generating the engine config;
+  values are never logged. Do not put secrets directly in `warden.yaml`.
+- `code_mode` defaults to the warden Code Mode: `true` in `full`/`repl`,
+  `false` when Code Mode is `off`. With Code Mode on, MCP tools are exposed
+  through the `execute` catalog, so the agent can chain them and only the
+  composed result reaches the model.
+- `extra` is an escape hatch for advanced engine fields; warden-owned fields
+  win. Only connect trusted servers: an MCP server can expose tools that change
+  files or run commands, and its tool definitions consume context.
+- Warden does not install or sandbox MCP servers. Playwright/Cypress/Node/
+  Chromium are the user's responsibility (a separate image or sidecar is fine).
+
 ## Interactive mode
 
 `open-warden` (or `open-warden tui`) opens a full-screen interface. It is an

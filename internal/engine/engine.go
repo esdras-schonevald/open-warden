@@ -256,6 +256,8 @@ type ConfigOptions struct {
 	ImageModel string
 	// CodeMode is off, full or repl.
 	CodeMode string
+	// MCP is the translated mcp.servers map.
+	MCP map[string]any
 }
 
 // PrepareConfig writes a scoped engine config (subagent policy and provider
@@ -387,6 +389,10 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 	}
 	if len(exp) > 0 {
 		cfg["experimental"] = exp
+	}
+
+	if len(opts.MCP) > 0 {
+		cfg["mcp"] = map[string]any{"servers": opts.MCP}
 	}
 
 	if len(cfg) == 0 {
