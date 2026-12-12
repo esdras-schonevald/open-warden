@@ -30,7 +30,7 @@ actual consumption of every delivery in `docs/STATE.md` using
 | 0.12.0 | Code Mode: `off/full/repl`, TUI default full, run default off with `--codemode`, engine gate 2.5.1, benchmark and session tests | 2.5.1 | $1.50 | done |
 | 0.12.1 | Token accounting by tool category (shell/read/web/subagent/MCP) in gateway stats, report and TUI | 2.5.1 | $0.50 | done |
 | 0.12.2 | General MCP passthrough (thin warden schema + escape hatch), Playwright as an example, MCP + Code Mode composition | 2.5.1 | $1.00 | done |
-| 0.13.0 | Evaluate external Headroom/ContextMode using the 0.12.1 by-tool data; build an optional passthrough only if the measured gap justifies the runtime/licence | 2.5.1 | $0.50 | next |
+| 0.13.0 | Evaluate external Headroom/ContextMode using the 0.12.1 by-tool data; decision: defer, collect real by-tool data first | 2.5.1 | $0.50 | decided |
 
 Envelope for all milestones above: **8.5–22.5M input tokens, 0.8–2.2M output
 tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.

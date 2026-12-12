@@ -618,6 +618,26 @@ defaults to **32768**, and an explicit `0` disables the cap. The
 applies it to `max_tokens`, `max_completion_tokens`, `max_output_tokens` or
 Anthropic `max_tokens`, never raising a smaller value chosen by the caller.
 
+### Measured savings
+
+Representative samples through the native compaction (balanced mode, bytes):
+
+| Category | Before | After | Saved |
+|---|---:|---:|---:|
+| `go test` output (200 pass + failures) | 6.470 | 186 | **97,1%** |
+| `git diff` with context lines | 2.436 | 505 | **79,3%** |
+| Pretty JSON (`read`) | 22.598 | 18.992 | **16,0%** (lossless minify) |
+| Prose below the cap (`read`) | 14.160 | 14.160 | 0% |
+| Large web output (`webfetch`) | 18.190 | 12.011 | **34,0%** (head/tail + side file) |
+
+Command/log/git output is already well covered. The remaining gaps are prose
+and lightly formatted JSON; the by-tool breakdown (`input_by_tool`) shows how
+much of a real run falls into those buckets. Headroom could add roughly 10–30%
+on prose/code-heavy inputs, and ContextMode mostly overlaps with the side-file
+recall already implemented. Neither is bundled; the decision is to collect real
+by-tool data first and only add an optional external passthrough if the gap
+justifies the extra runtime/licence.
+
 ### Hard context window
 
 `context_window` sets a hard input+output budget in tokens (plain number,

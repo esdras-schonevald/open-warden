@@ -156,6 +156,26 @@ Last updated: 2026-12-12 (0.12.2 general MCP).
 - Config validation rejects ambiguous or incomplete servers.
 - Playwright/Sentry examples documented; Node/Chromium are not bundled.
 
+### 0.13.0 — external integration evaluation
+
+Measured native savings on representative samples (balanced mode):
+
+| Category | Before | After | Saved |
+|---|---:|---:|---:|
+| `go test` output | 6.470 | 186 | 97,1% |
+| `git diff` with context | 2.436 | 505 | 79,3% |
+| Pretty JSON (`read`) | 22.598 | 18.992 | 16,0% (lossless minify) |
+| Prose below the cap (`read`) | 14.160 | 14.160 | 0% |
+| Large web output (`webfetch`) | 18.190 | 12.011 | 34,0% (head/tail + side file) |
+
+Decision: **do not bundle Headroom/ContextMode now**. Native compaction covers
+command/log/git output strongly; the gaps are prose and lightly formatted JSON.
+Headroom could add roughly 10–30% on prose/code-heavy inputs and ContextMode
+mostly overlaps with the side-file recall. The 0.12.1 by-tool data is the input
+to decide later; an optional external passthrough can be evaluated if real
+`read`/`webfetch`/MCP traffic dominates the remaining input budget. No version
+bump for this decision.
+
 ## Verification
 
 - `go test ./...` and `go vet ./...` pass.
@@ -214,6 +234,7 @@ Last updated: 2026-12-12 (0.12.2 general MCP).
 
 ## Next
 
-0.13.0 — evaluate external Headroom/ContextMode using the 0.12.1 by-tool data;
-build an optional passthrough only if the measured gap justifies the
-runtime/licence. See `docs/ROADMAP.md`.
+Collect real `input_by_tool` data from usage and revisit an optional external
+Headroom/ContextMode passthrough only if the remaining gap justifies the
+runtime/licence. There is no stable 1.0 milestone; the product remains
+experimental. See `docs/ROADMAP.md`.
