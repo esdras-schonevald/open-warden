@@ -11,7 +11,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
 
 # Engine stage: fetch only the native linux-x64 artifact (no Node at runtime)
 FROM node:22-bookworm-slim AS engine
-ARG ENGINE_VERSION=2.0.29
+ARG ENGINE_VERSION=2.5.1
 RUN npm install -g --no-audit --no-fund "@opencode/cli-linux-x64@${ENGINE_VERSION}" \
  && npm cache clean --force
 

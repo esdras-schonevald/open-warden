@@ -23,6 +23,7 @@ import (
 
 	"github.com/esdras-schonevald/open-warden/internal/config"
 	"github.com/esdras-schonevald/open-warden/internal/economy"
+	"github.com/esdras-schonevald/open-warden/internal/engine"
 	"github.com/esdras-schonevald/open-warden/internal/gateway"
 	"github.com/esdras-schonevald/open-warden/internal/registry"
 	"github.com/esdras-schonevald/open-warden/internal/report"
@@ -32,7 +33,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
-var version = "0.10.1"
+var version = "0.11.0"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -1244,6 +1245,22 @@ func cmdDoctor(args []string) int {
 		add("engine", "fail", "engine binary not found in PATH")
 	} else {
 		add("engine", "ok", "engine binary available")
+		vctx, vcancel := context.WithTimeout(context.Background(), 5*time.Second)
+		version, verr := engine.Version(vctx, cfg.EngineBin)
+		vcancel()
+		if verr != nil {
+			add("engine-version", "warn", "could not read version: "+verr.Error())
+		} else {
+			estatus := "ok"
+			detail := version
+			if engine.CompareVersions(version, engine.MinInteractive) < 0 {
+				estatus = "warn"
+				detail += " (interactive mode requires >= " + engine.MinInteractive + ")"
+			} else if engine.CompareVersions(version, engine.MinImage) < 0 {
+				detail += " (image generation requires >= " + engine.MinImage + ")"
+			}
+			add("engine-version", estatus, detail)
+		}
 	}
 
 	dir := filepath.Dir(cfg.StateFile)

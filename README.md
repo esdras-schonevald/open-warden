@@ -121,6 +121,14 @@ make test           # unit + integration tests
 ./dist/open-warden run -c warden.yaml "your task"
 ```
 
+## Engine compatibility
+
+The Docker image pins engine **2.5.1**. Unit tests stay hermetic; the
+`engine-contract` workflow runs the one-shot and serve/SSE integration tests
+against **2.0.29** (the previous pin) and **2.5.1** (the current pin).
+`open-warden doctor` reports the engine version and whether it is new enough for
+the interactive interface (≥ 2.0.29) and image generation (≥ 2.2.2).
+
 ## CLI
 
 ```

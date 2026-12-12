@@ -21,6 +21,82 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/config"
 )
 
+// Minimum engine versions for optional features. The plain one-shot path has
+// no hard minimum, but the interactive server and image generation do.
+const (
+	MinInteractive = "2.0.29"
+	MinImage       = "2.2.2"
+)
+
+// Version returns the engine version reported by `<binary> --version`.
+func Version(ctx context.Context, binary string) (string, error) {
+	cmd := exec.CommandContext(ctx, binary, "--version")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	return parseVersion(string(out)), nil
+}
+
+func parseVersion(out string) string {
+	for _, field := range strings.Fields(out) {
+		field = strings.TrimSpace(field)
+		if strings.HasPrefix(field, "v") {
+			field = strings.TrimPrefix(field, "v")
+		}
+		if field != "" && field[0] >= '0' && field[0] <= '9' {
+			return field
+		}
+	}
+	return strings.TrimSpace(out)
+}
+
+// CompareVersions compares dotted versions numerically. Pre-release suffixes
+// (e.g. -beta) are ignored for ordering. It returns -1, 0 or 1.
+func CompareVersions(a, b string) int {
+	as, bs := versionParts(a), versionParts(b)
+	n := len(as)
+	if len(bs) > n {
+		n = len(bs)
+	}
+	for i := 0; i < n; i++ {
+		av, bv := 0, 0
+		if i < len(as) {
+			av = as[i]
+		}
+		if i < len(bs) {
+			bv = bs[i]
+		}
+		if av < bv {
+			return -1
+		}
+		if av > bv {
+			return 1
+		}
+	}
+	return 0
+}
+
+func versionParts(v string) []int {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		v = v[:i]
+	}
+	fields := strings.Split(v, ".")
+	out := make([]int, 0, len(fields))
+	for _, f := range fields {
+		n := 0
+		for _, r := range f {
+			if r < '0' || r > '9' {
+				break
+			}
+			n = n*10 + int(r-'0')
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
 // Event is one streamed event from a run.
 type Event struct {
 	Type      string `json:"type"`

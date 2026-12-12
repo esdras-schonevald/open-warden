@@ -1,0 +1,31 @@
+name: engine-contract
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: ["2.0.29", "2.5.1"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache: true
+      - name: Download engine ${{ matrix.engine }}
+        run: |
+          mkdir -p /tmp/engine
+          curl -fsSL "https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-${{ matrix.engine }}.tgz" | tar xz -C /tmp/engine
+          chmod +x /tmp/engine/package/bin/opencode
+          /tmp/engine/package/bin/opencode --version
+      - name: Contract tests (one-shot and serve/SSE)
+        env:
+          OPENCODE_BIN: /tmp/engine/package/bin/opencode
+        run: go test ./internal/warden -run 'Test(Run|Session)Integration' -count=1 -v

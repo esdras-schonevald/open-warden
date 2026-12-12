@@ -25,8 +25,8 @@ actual consumption of every delivery in `docs/STATE.md` using
 | 0.9.1 | Native token economy v1: proxy-side tool-output compaction, ANSI strip, JSON minification, command-aware summaries, side-file recall, compression metrics in report/TUI | 2.0.29 | $1.50 | done |
 | 0.10.0 | Context store v2: metadata index (`index.jsonl`), `open-warden context` CLI, TUI `/context`, stronger subagent delegation policy for high-volume output; recall MCP deferred (optional) | 2.0.29 | $1.00 | done |
 | 0.10.1 | Retention/GC: `open-warden gc` for side files/index and engine sessions, disk/session report in `doctor`, TUI transcript cap | 2.0.29 | $0.50 | done |
-| 0.11.0 | Engine upgrade + contract suite (2.0.29 baseline, 2.3.x and current stable), version gates in `doctor`, release matrix | upgrade | $1.50 | next |
-| 0.11.1 | Image generation: `--image-model`, registry entry for `siliconflow/Tongyi-MAI/Z-Image-Turbo`, gateway image accounting, per-image budget/report | ≥ 2.2.2 | $1.00 | planned |
+| 0.11.0 | Engine upgrade to 2.5.1 + contract suite (2.0.29 baseline, 2.5.1 current), `engine-contract` workflow, version gates in `doctor` | 2.5.1 | $1.50 | done |
+| 0.11.1 | Image generation: `--image-model`, registry entry for `siliconflow/Tongyi-MAI/Z-Image-Turbo`, gateway image accounting, per-image budget/report | ≥ 2.2.2 | $1.00 | next |
 | 0.12.x | Optional integrations: Playwright via MCP (not bundled), full Code Mode if the upgraded engine exposes it, external Headroom/ContextMode passthrough | depends | $1.00+ | planned |
 
 Envelope for all milestones above: **8.5–22.5M input tokens, 0.8–2.2M output
@@ -50,6 +50,16 @@ tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
    behavior.
 7. Gateway, engine, config and UI tests pass; the one-shot and interactive
    integration tests pass against the pinned 2.0.29.
+
+## 0.11.0 acceptance criteria
+
+1. The Docker image pins 2.5.1; the previous 2.0.29 pin remains a supported
+   contract baseline for one-shot and interactive paths.
+2. The `engine-contract` workflow runs `TestRunIntegration` and
+   `TestSessionIntegration` against 2.0.29 and 2.5.1.
+3. `open-warden doctor` reports the engine version and warns when it is below
+   the interactive (2.0.29) or image (2.2.2) minimum.
+4. CLI flags, exit codes and report JSON remain additive-only.
 
 ## Open decisions
 

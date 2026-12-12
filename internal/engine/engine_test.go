@@ -155,3 +155,25 @@ func TestPrepareConfigDisablesTools(t *testing.T) {
 		t.Fatalf("subagent tools not disabled: %s", string(raw))
 	}
 }
+
+func TestCompareVersions(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want int
+	}{
+		{"2.0.29", "2.0.29", 0},
+		{"2.5.1", "2.0.29", 1},
+		{"2.2.1", "2.2.2", -1},
+		{"v2.5.1", "2.5.0", 1},
+		{"2.5.1-beta", "2.5.1", 0},
+		{"3.0.0", "2.99.99", 1},
+	}
+	for _, c := range cases {
+		if got := CompareVersions(c.a, c.b); got != c.want {
+			t.Errorf("CompareVersions(%q,%q)=%d want %d", c.a, c.b, got, c.want)
+		}
+	}
+	if got := parseVersion("opencode v2.5.1\n"); got != "2.5.1" {
+		t.Errorf("parseVersion = %q", got)
+	}
+}

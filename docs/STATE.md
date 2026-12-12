@@ -1,10 +1,10 @@
 # Project state
 
-Last updated: 2026-12-12 (0.10.1 retention/GC).
+Last updated: 2026-12-12 (0.11.0 engine upgrade + contract suite).
 
 ## Current version
 
-`0.10.1` (the repository tags up to `v0.8.3`; 0.10.x is the next minor line).
+`0.11.0` (the repository tags up to `v0.8.3`; 0.11.x is the next minor line).
 
 ## Delivered
 
@@ -82,12 +82,23 @@ Last updated: 2026-12-12 (0.10.1 retention/GC).
 - Side files and the index use a `0600` lock/`index.jsonl`; pruning rewrites the
   index atomically.
 
+### 0.11.0 — engine upgrade and contract suite
+
+- Docker image pinned from 2.0.29 to **2.5.1**.
+- `engine-contract` GitHub workflow runs the real-engine one-shot and
+  serve/SSE integration tests against **2.0.29** (baseline) and **2.5.1**
+  (current pin), with a fake OpenAI-compatible provider and no API keys.
+- `engine.Version`/`CompareVersions` and a `doctor` `engine-version` check;
+  warns below 2.0.29 (interactive) and notes the 2.2.2 image minimum.
+- Both integration tests pass locally against 2.0.29, 2.3.0 and 2.5.1.
+
 ## Verification
 
 - `go test ./...` and `go vet ./...` pass.
 - `TestRunIntegration` (one-shot) and `TestSessionIntegration` (serve/SSE) pass
-  against the pinned **engine 2.0.29** and the local 2.3.0. Both are skipped
-  when no engine binary is present, so CI stays hermetic.
+  against **2.0.29**, **2.3.0** and **2.5.1**. They are skipped when no engine
+  binary is present, so the normal CI stays hermetic; the `engine-contract`
+  workflow downloads 2.0.29 and 2.5.1 and runs them explicitly.
 - PTY smoke test of the TUI with a fake OpenAI-compatible provider: splash,
   logo, version, prompt, streaming, consumption panel, idle and session
   cleanup.
@@ -119,10 +130,12 @@ Last updated: 2026-12-12 (0.10.1 retention/GC).
 - `run` still leaves engine sessions in the engine database until `gc` runs;
   interactive sessions are deleted on exit.
 - Image generation is disabled by default and not implemented; milestone 0.11.1.
+  The engine now supports it (2.5.1), but warden has not wired the model flag,
+  gateway image accounting or per-image budget yet.
 - Playwright is not bundled; only an optional MCP connection is planned.
 
 ## Next
 
-0.11.0 — engine upgrade + contract suite (2.0.29 baseline, 2.3.x and current
-stable), version gates in `doctor` and a release matrix. Then 0.11.1 image
-generation. See `docs/ROADMAP.md`.
+0.11.1 — image generation: `--image-model`, Z-Image-Turbo registry entry,
+gateway image accounting and per-image budget/report. Then 0.12.x optional
+Playwright MCP/full Code Mode. See `docs/ROADMAP.md`.

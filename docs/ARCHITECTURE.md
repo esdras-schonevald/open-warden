@@ -133,3 +133,6 @@ Compaction is deterministic so repeated requests keep a stable prefix. Modes are
   against the real engine binary when available (`OPENCODE_BIN` or `opencode` in
   PATH). They cover both the one-shot path and the serve/SSE session path.
 - PTY smoke tests for the full-screen interface.
+- `engine-contract.yml` downloads engine 2.0.29 and 2.5.1 and runs the same
+  integration tests against both. The Docker image pins 2.5.1; `doctor` reports
+  the version and feature minimums (interactive 2.0.29, image 2.2.2).
