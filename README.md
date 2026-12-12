@@ -765,6 +765,10 @@ tag, and creates a GitHub release for that highest tag. Configure the repository
 secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`; without them the image is
 built but not pushed.
 
+For a backfill or a re-run, use **Actions → release → Run workflow** with the tag
+name (e.g. `v0.11.1`). The job checks out that tag but runs the workflow from the
+default branch, so older tags can be published without moving their commits.
+
 Manual fallback:
 
 ```bash
