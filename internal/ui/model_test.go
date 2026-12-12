@@ -21,7 +21,7 @@ func testModel(t *testing.T) *Model {
 	m := &Model{
 		opts: Options{
 			Cfg:     &config.Config{Model: "qwen-coder-30b"},
-			Version: "0.12.0",
+			Version: "0.12.1",
 			Logo:    true,
 			Warden:  warden.Options{Workdir: "/workspace"},
 		},
@@ -43,7 +43,7 @@ func testModel(t *testing.T) *Model {
 func TestViewSplashAndLogo(t *testing.T) {
 	m := testModel(t)
 	view := m.View()
-	if !strings.Contains(view, "open-warden v0.12.0") {
+	if !strings.Contains(view, "open-warden v0.12.1") {
 		t.Fatalf("version missing from splash: %q", view)
 	}
 	if !strings.Contains(view, "█████") {
@@ -55,6 +55,7 @@ func TestViewSplashAndLogo(t *testing.T) {
 	m.gw.InputBytesBefore = 1000
 	m.gw.InputBytesAfter = 200
 	m.gw.InputTokensSaved = 200
+	m.gw.ByTool = map[string]economy.ToolStats{"shell": {Results: 3, BytesBefore: 1000, BytesAfter: 200, TokensSaved: 200}}
 	m.resize()
 	view = m.View()
 	if !strings.Contains(view, "CONSUMPTION") {
@@ -62,6 +63,9 @@ func TestViewSplashAndLogo(t *testing.T) {
 	}
 	if !strings.Contains(view, "COMPRESSION") {
 		t.Fatalf("compression panel missing: %q", view)
+	}
+	if !strings.Contains(view, "BY TOOL") {
+		t.Fatalf("by-tool panel missing: %q", view)
 	}
 }
 

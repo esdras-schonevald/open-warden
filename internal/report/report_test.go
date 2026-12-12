@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/esdras-schonevald/open-warden/internal/economy"
 	"github.com/esdras-schonevald/open-warden/internal/usage"
 )
 
@@ -20,9 +21,10 @@ func TestTextReport(t *testing.T) {
 		},
 		Fallbacks:      []FallbackEvent{{From: "a", To: "b", Reason: "rate_limit", Scope: "main", At: time.Now()}},
 		InputCompacted: 3, InputBytesBefore: 1000, InputBytesAfter: 200, InputTokensSaved: 200,
+		InputByTool: map[string]economy.ToolStats{"shell": {Results: 3, BytesBefore: 1000, BytesAfter: 200, TokensSaved: 200}},
 	}
 	out := r.Text()
-	for _, want := range []string{"subagents", "p/m", "fallback events", "a → b", "budget $2.00", "input compaction"} {
+	for _, want := range []string{"subagents", "p/m", "fallback events", "a → b", "budget $2.00", "input compaction", "shell"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("report missing %q:\n%s", want, out)
 		}

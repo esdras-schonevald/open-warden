@@ -118,7 +118,8 @@ Input compaction (0.9.1) runs in the **gateway**, before the provider request:
    `index.jsonl`, and send the model a bounded summary plus the absolute path
    for recall.
 4. Record bytes before/after and estimated tokens saved in gateway stats and the
-   run report; the TUI shows a COMPRESSION section.
+   run report, broken down **by tool/category** (`shell`, `read`, `web`,
+   `subagent`, MCP tool names); the TUI shows COMPRESSION and BY TOOL sections.
 
 Compaction is deterministic so repeated requests keep a stable prefix. Modes are
 `off`, `lossless`, `balanced` (default for economy modes) and `aggressive`.

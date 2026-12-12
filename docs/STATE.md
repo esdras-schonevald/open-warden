@@ -1,10 +1,10 @@
 # Project state
 
-Last updated: 2026-12-12 (0.12.0 Code Mode).
+Last updated: 2026-12-12 (0.12.1 token accounting by tool).
 
 ## Current version
 
-`0.12.0` (the repository tags up to `v0.8.3`; 0.12.x is the next minor line).
+`0.12.1` (the repository tags up to `v0.8.3`; 0.12.x is the next minor line).
 
 ## Delivered
 
@@ -131,6 +131,18 @@ Last updated: 2026-12-12 (0.12.0 Code Mode).
 - Integration test runs a real `execute` script through a session; the TUI
   smoke test shows `codemode full` and a normal turn.
 
+### 0.12.1 — token accounting by tool
+
+- `economy.ToolStats` and `BodyStats.ByTool` aggregate results, bytes
+  before/after, estimated tokens saved and side files per tool.
+- Gateway `Stats.ByTool` exposes the same map; the run report adds
+  `input_by_tool` and prints the top categories; the TUI COMPRESSION panel adds
+  a `BY TOOL` section.
+- Categories follow the tool names: `shell`, `read`, `web`, `subagent` and MCP
+  tool names. The data is additive and empty when nothing was compacted.
+- This is the measurement needed to decide whether external Headroom/ContextMode
+  integrations add value over the native compaction.
+
 ## Verification
 
 - `go test ./...` and `go vet ./...` pass.
@@ -159,6 +171,7 @@ Last updated: 2026-12-12 (0.12.0 Code Mode).
 - Code Mode: engine flag injection tests, disabled-tools test, a real-engine
   `execute` session test (2.5.1), TUI default-full smoke test, and the 5x5 KB
   request-byte benchmark.
+- Token accounting: economy/gateway/report/UI tests for the by-tool map.
 
 ## Known limitations
 
@@ -185,6 +198,7 @@ Last updated: 2026-12-12 (0.12.0 Code Mode).
 
 ## Next
 
-0.12.1 — general MCP passthrough (not bundled), Playwright as an example, and
-MCP + Code Mode composition. Then 0.12.2 token accounting by tool category to
-decide external Headroom/ContextMode. See `docs/ROADMAP.md`.
+0.12.2 — general MCP passthrough with a thin warden schema (plus `extra`),
+Playwright as an example, and MCP + Code Mode composition. Then evaluate
+external Headroom/ContextMode using the 0.12.1 by-tool data. See
+`docs/ROADMAP.md`.

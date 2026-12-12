@@ -4,9 +4,11 @@ package report
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/esdras-schonevald/open-warden/internal/economy"
 	"github.com/esdras-schonevald/open-warden/internal/engine"
 	"github.com/esdras-schonevald/open-warden/internal/usage"
 )
@@ -23,36 +25,37 @@ type FallbackEvent struct {
 
 // Run ties together everything worth reporting about a run.
 type Run struct {
-	ID                string          `json:"id"`
-	Agent             string          `json:"agent"`
-	Started           time.Time       `json:"started"`
-	DurationSec       float64         `json:"duration_sec"`
-	Model             string          `json:"model"`
-	EconomyMode       string          `json:"economy_mode,omitempty"`
-	SubagentsModel    string          `json:"subagents_model,omitempty"`
-	SubagentsFallback string          `json:"subagents_fallback,omitempty"`
-	Status            string          `json:"status"`
-	Budget            float64         `json:"budget"`
-	Cost              float64         `json:"cost"`
-	Images            int             `json:"images,omitempty"`
-	ImageCost         float64         `json:"image_cost,omitempty"`
-	BudgetExceeded    bool            `json:"budget_exceeded"`
-	Usage             *usage.Report   `json:"usage"`
-	Fallbacks         []FallbackEvent `json:"fallback_events"`
-	RateWaits         int             `json:"rate_limit_waits"`
-	OutputCapApplied  int             `json:"output_cap_applied"`
-	OutputCapTokens   int             `json:"output_cap_tokens,omitempty"`
-	OutputTruncated   int             `json:"output_truncated"`
-	ContextWindow     int             `json:"context_window,omitempty"`
-	ContextTrimmed    int             `json:"context_trimmed_messages,omitempty"`
-	ContextTrimmedTok int             `json:"context_trimmed_tokens,omitempty"`
-	ContextOutputCap  int             `json:"context_effective_output,omitempty"`
-	InputCompacted    int             `json:"input_compacted_results,omitempty"`
-	InputBytesBefore  int64           `json:"input_bytes_before,omitempty"`
-	InputBytesAfter   int64           `json:"input_bytes_after,omitempty"`
-	InputTokensSaved  int             `json:"input_tokens_saved,omitempty"`
-	Output            string          `json:"output"`
-	ErrorDetail       string          `json:"error,omitempty"`
+	ID                string                       `json:"id"`
+	Agent             string                       `json:"agent"`
+	Started           time.Time                    `json:"started"`
+	DurationSec       float64                      `json:"duration_sec"`
+	Model             string                       `json:"model"`
+	EconomyMode       string                       `json:"economy_mode,omitempty"`
+	SubagentsModel    string                       `json:"subagents_model,omitempty"`
+	SubagentsFallback string                       `json:"subagents_fallback,omitempty"`
+	Status            string                       `json:"status"`
+	Budget            float64                      `json:"budget"`
+	Cost              float64                      `json:"cost"`
+	Images            int                          `json:"images,omitempty"`
+	ImageCost         float64                      `json:"image_cost,omitempty"`
+	BudgetExceeded    bool                         `json:"budget_exceeded"`
+	Usage             *usage.Report                `json:"usage"`
+	Fallbacks         []FallbackEvent              `json:"fallback_events"`
+	RateWaits         int                          `json:"rate_limit_waits"`
+	OutputCapApplied  int                          `json:"output_cap_applied"`
+	OutputCapTokens   int                          `json:"output_cap_tokens,omitempty"`
+	OutputTruncated   int                          `json:"output_truncated"`
+	ContextWindow     int                          `json:"context_window,omitempty"`
+	ContextTrimmed    int                          `json:"context_trimmed_messages,omitempty"`
+	ContextTrimmedTok int                          `json:"context_trimmed_tokens,omitempty"`
+	ContextOutputCap  int                          `json:"context_effective_output,omitempty"`
+	InputCompacted    int                          `json:"input_compacted_results,omitempty"`
+	InputBytesBefore  int64                        `json:"input_bytes_before,omitempty"`
+	InputBytesAfter   int64                        `json:"input_bytes_after,omitempty"`
+	InputTokensSaved  int                          `json:"input_tokens_saved,omitempty"`
+	InputByTool       map[string]economy.ToolStats `json:"input_by_tool,omitempty"`
+	Output            string                       `json:"output"`
+	ErrorDetail       string                       `json:"error,omitempty"`
 }
 
 // JSON renders the report as machine-readable JSON.
@@ -120,6 +123,24 @@ func (r *Run) Text() string {
 	if r.InputCompacted > 0 {
 		fmt.Fprintf(&b, "input compaction: results=%d bytes=%d→%d saved_tokens≈%d\n",
 			r.InputCompacted, r.InputBytesBefore, r.InputBytesAfter, r.InputTokensSaved)
+		if len(r.InputByTool) > 0 {
+			type pair struct {
+				name string
+				t    economy.ToolStats
+			}
+			var pairs []pair
+			for name, t := range r.InputByTool {
+				pairs = append(pairs, pair{name, t})
+			}
+			sort.Slice(pairs, func(i, j int) bool { return pairs[i].t.TokensSaved > pairs[j].t.TokensSaved })
+			for i, p := range pairs {
+				if i >= 5 {
+					break
+				}
+				fmt.Fprintf(&b, "  %-16s results=%d bytes=%d→%d saved_tokens≈%d\n",
+					p.name, p.t.Results, p.t.BytesBefore, p.t.BytesAfter, p.t.TokensSaved)
+			}
+		}
 	}
 	if r.Images > 0 {
 		fmt.Fprintf(&b, "images: count=%d cost=$%.4f\n", r.Images, r.ImageCost)

@@ -28,8 +28,8 @@ actual consumption of every delivery in `docs/STATE.md` using
 | 0.11.0 | Engine upgrade to 2.5.1 + contract suite (2.0.29 baseline, 2.5.1 current), `engine-contract` workflow, version gates in `doctor` | 2.5.1 | $1.50 | done |
 | 0.11.1 | Image generation: `--image-model`, registry entry for `siliconflow/Tongyi-MAI/Z-Image-Turbo`, gateway image accounting, per-image budget/report | ≥ 2.2.2 | $1.00 | done |
 | 0.12.0 | Code Mode: `off/full/repl`, TUI default full, run default off with `--codemode`, engine gate 2.5.1, benchmark and session tests | 2.5.1 | $1.50 | done |
-| 0.12.1 | General MCP passthrough (not bundled), Playwright as an example, MCP + Code Mode composition | 2.5.1 | $1.00 | next |
-| 0.12.2 | Token accounting by tool category (command/read/webfetch/MCP/subagent) to decide external Headroom/ContextMode | 2.5.1 | $0.50 | planned |
+| 0.12.1 | Token accounting by tool category (shell/read/web/subagent/MCP) in gateway stats, report and TUI | 2.5.1 | $0.50 | done |
+| 0.12.2 | General MCP passthrough (thin warden schema + escape hatch), Playwright as an example, MCP + Code Mode composition | 2.5.1 | $1.00 | next |
 
 Envelope for all milestones above: **8.5–22.5M input tokens, 0.8–2.2M output
 tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
@@ -88,6 +88,16 @@ tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
    composed result; the TUI header shows the active mode.
 5. Benchmark recorded: five 5 KB tool outputs, 203,793 -> 39,823 request bytes
    (~80% fewer) and 7 -> 3 requests.
+
+## 0.12.1 acceptance criteria
+
+1. Gateway stats, report JSON/text and the TUI expose bytes before/after, results
+   and estimated tokens saved per tool/category.
+2. The breakdown covers shell, read, web, subagent and MCP tool names.
+3. The data is additive-only in the report JSON and remains empty when nothing
+   was compacted.
+4. Unit tests cover the economy aggregation, gateway stats, report text and the
+   TUI panel.
 
 ## Open decisions
 

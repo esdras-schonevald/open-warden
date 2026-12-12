@@ -116,6 +116,9 @@ func TestCompactOpenAIBody(t *testing.T) {
 	if !stats.Changed || stats.Results != 1 || stats.Stored != 1 {
 		t.Fatalf("stats: %+v", stats)
 	}
+	if got := stats.ByTool["shell"]; got.Results != 1 || got.TokensSaved == 0 {
+		t.Fatalf("by-tool stats: %+v", stats.ByTool)
+	}
 	var doc map[string]any
 	if err := json.Unmarshal(out, &doc); err != nil {
 		t.Fatal(err)

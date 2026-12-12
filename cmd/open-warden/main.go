@@ -33,7 +33,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
-var version = "0.12.0"
+var version = "0.12.1"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -364,6 +364,7 @@ func cmdRun(args []string, multi bool) int {
 			rep.InputBytesBefore = after.InputBytesBefore - before.InputBytesBefore
 			rep.InputBytesAfter = after.InputBytesAfter - before.InputBytesAfter
 			rep.InputTokensSaved = after.InputTokensSaved - before.InputTokensSaved
+			rep.InputByTool = diffToolStats(before.ByTool, after.ByTool)
 		}
 		if rf.reportFile != "" && rep != nil {
 			if werr := writeReport(rf.reportFile, rep); werr != nil {
@@ -1070,6 +1071,28 @@ func parseAge(s string) (time.Duration, error) {
 		return time.Duration(n) * 7 * 24 * time.Hour, nil
 	}
 	return 0, fmt.Errorf("invalid age %q (use e.g. 7d, 48h)", s)
+}
+
+func diffToolStats(before, after map[string]economy.ToolStats) map[string]economy.ToolStats {
+	if len(after) == 0 {
+		return nil
+	}
+	out := map[string]economy.ToolStats{}
+	for tool, a := range after {
+		b := before[tool]
+		d := economy.ToolStats{
+			Results: a.Results - b.Results, BytesBefore: a.BytesBefore - b.BytesBefore,
+			BytesAfter: a.BytesAfter - b.BytesAfter, TokensSaved: a.TokensSaved - b.TokensSaved,
+			Stored: a.Stored - b.Stored, Summarized: a.Summarized - b.Summarized,
+		}
+		if d.Results > 0 || d.BytesBefore > 0 {
+			out[tool] = d
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func humanBytes(n int64) string {

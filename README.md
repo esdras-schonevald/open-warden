@@ -224,7 +224,7 @@ sandbox; only the script result reaches the model.
 - **Full screen** with a multi-line prompt (`Enter` sends, `Ctrl+J` adds a line).
 - **Consumption panel** with budget, cost, tokens (input/output/reasoning/cache),
   requests, per-model cost, proactive rate-limit windows, gateway counters and
-  input-compaction savings (bytes and estimated tokens).
+  input-compaction savings by tool (bytes and estimated tokens).
 - **Streaming** assistant text, reasoning, tool cards and fallback notices.
 - **Session budget**: `--budget` is enforced across the session; `Esc` interrupts
   the current turn.
@@ -539,7 +539,9 @@ the summary plus the absolute path. It can recall the full output with its
 existing `read`, `grep` or `shell` tools, so compaction is reversible.
 
 Reports and the TUI consumption panel expose `compacted_results`,
-`input_bytes_before/after` and `input_tokens_saved`. Configure it with:
+`input_bytes_before/after`, `input_tokens_saved` and a **by-tool** breakdown
+(`shell`, `read`, `web`, `subagent`, MCP tool names) so you can see where the
+input budget goes. Configure it with:
 
 ```yaml
 economy:

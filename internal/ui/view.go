@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
 
+	"github.com/esdras-schonevald/open-warden/internal/economy"
 	"github.com/esdras-schonevald/open-warden/internal/usage"
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
@@ -410,6 +411,26 @@ func (m *Model) sidebarView(height int) string {
 		line("  bytes   ", fmt.Sprintf("%s → %s", formatBytes(m.gw.InputBytesBefore), formatBytes(m.gw.InputBytesAfter)))
 		line("  saved   ", "~"+formatTokens(m.gw.InputTokensSaved)+" tok")
 		line("  stored  ", fmt.Sprintf("%d", m.gw.StoredOutputs))
+		if len(m.gw.ByTool) > 0 {
+			b.WriteByte('\n')
+			head("BY TOOL")
+			type pair struct {
+				name string
+				t    economy.ToolStats
+			}
+			var pairs []pair
+			for name, t := range m.gw.ByTool {
+				pairs = append(pairs, pair{name, t})
+			}
+			sort.Slice(pairs, func(i, j int) bool { return pairs[i].t.TokensSaved > pairs[j].t.TokensSaved })
+			for i, p := range pairs {
+				if i >= 4 {
+					break
+				}
+				line("  "+truncateOneLine(p.name, 10),
+					fmt.Sprintf("%d %s→%s", p.t.Results, formatBytes(p.t.BytesBefore), formatBytes(p.t.BytesAfter)))
+			}
+		}
 	}
 	if m.snap.Usage != nil {
 		b.WriteByte('\n')

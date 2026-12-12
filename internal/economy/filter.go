@@ -141,6 +141,16 @@ func Filter(tool string, args map[string]any, output string, opts Options) (stri
 	return s, meta
 }
 
+// ToolStats aggregates compaction for one tool/category.
+type ToolStats struct {
+	Results     int   `json:"results"`
+	BytesBefore int64 `json:"bytes_before"`
+	BytesAfter  int64 `json:"bytes_after"`
+	TokensSaved int   `json:"tokens_saved"`
+	Stored      int   `json:"stored,omitempty"`
+	Summarized  int   `json:"summarized,omitempty"`
+}
+
 // BodyStats aggregates the filters applied to one provider request.
 type BodyStats struct {
 	Changed      bool
@@ -153,6 +163,7 @@ type BodyStats struct {
 	Summarized   int
 	JSONMinified int
 	ANSIStripped int
+	ByTool       map[string]ToolStats
 }
 
 // CompactBody rewrites tool results in a provider request body. protocol is
@@ -383,6 +394,27 @@ func addStats(stats *BodyStats, meta Meta) {
 	if meta.ANSIStripped {
 		stats.ANSIStripped++
 	}
+	if stats.ByTool == nil {
+		stats.ByTool = map[string]ToolStats{}
+	}
+	key := meta.Tool
+	if key == "" {
+		key = "tool"
+	}
+	entry := stats.ByTool[key]
+	entry.Results++
+	entry.BytesBefore += int64(meta.BytesBefore)
+	entry.BytesAfter += int64(meta.BytesAfter)
+	if saved := (meta.BytesBefore - meta.BytesAfter) / 4; saved > 0 {
+		entry.TokensSaved += saved
+	}
+	if meta.Stored != "" {
+		entry.Stored++
+	}
+	if meta.Summarized || meta.Truncated {
+		entry.Summarized++
+	}
+	stats.ByTool[key] = entry
 }
 
 func parseArgs(raw any) map[string]any {

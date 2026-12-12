@@ -52,6 +52,7 @@ type Server struct {
 	images           int
 	imageCost        float64
 	compaction       economy.Options
+	byTool           map[string]economy.ToolStats
 	http             *http.Client
 	ln               net.Listener
 	srv              *http.Server
@@ -106,6 +107,7 @@ func New(providers map[string]registry.Provider, lim *limiter.Limiter, opts Opti
 			Mode:     economy.Mode(opts.Compaction),
 			StoreDir: opts.StoreDir,
 		},
+		byTool: map[string]economy.ToolStats{},
 		http: &http.Client{
 			Transport: &http.Transport{
 				Proxy:                 http.ProxyFromEnvironment,
@@ -176,19 +178,20 @@ func (s *Server) Truncated() int {
 
 // Stats is a point-in-time snapshot of gateway enforcement counters.
 type Stats struct {
-	Requests         int     `json:"requests"`
-	Capped           int     `json:"capped"`
-	Truncated        int     `json:"truncated"`
-	Trimmed          int     `json:"trimmed_messages"`
-	TrimmedTokens    int     `json:"trimmed_tokens"`
-	EffectiveOutput  int     `json:"effective_output"`
-	CompactedResults int     `json:"compacted_results"`
-	InputBytesBefore int64   `json:"input_bytes_before"`
-	InputBytesAfter  int64   `json:"input_bytes_after"`
-	InputTokensSaved int     `json:"input_tokens_saved"`
-	StoredOutputs    int     `json:"stored_outputs"`
-	Images           int     `json:"images"`
-	ImageCost        float64 `json:"image_cost"`
+	Requests         int                          `json:"requests"`
+	Capped           int                          `json:"capped"`
+	Truncated        int                          `json:"truncated"`
+	Trimmed          int                          `json:"trimmed_messages"`
+	TrimmedTokens    int                          `json:"trimmed_tokens"`
+	EffectiveOutput  int                          `json:"effective_output"`
+	CompactedResults int                          `json:"compacted_results"`
+	InputBytesBefore int64                        `json:"input_bytes_before"`
+	InputBytesAfter  int64                        `json:"input_bytes_after"`
+	InputTokensSaved int                          `json:"input_tokens_saved"`
+	StoredOutputs    int                          `json:"stored_outputs"`
+	Images           int                          `json:"images"`
+	ImageCost        float64                      `json:"image_cost"`
+	ByTool           map[string]economy.ToolStats `json:"by_tool,omitempty"`
 }
 
 // Stats returns the gateway counters in one lock.
@@ -209,6 +212,7 @@ func (s *Server) Stats() Stats {
 		StoredOutputs:    s.storedOutputs,
 		Images:           s.images,
 		ImageCost:        s.imageCost,
+		ByTool:           copyToolStats(s.byTool),
 	}
 }
 
@@ -224,7 +228,31 @@ func (s *Server) recordCompaction(stats economy.BodyStats) {
 		s.inputTokensSaved += saved
 	}
 	s.storedOutputs += stats.Stored
+	if s.byTool == nil {
+		s.byTool = map[string]economy.ToolStats{}
+	}
+	for tool, delta := range stats.ByTool {
+		entry := s.byTool[tool]
+		entry.Results += delta.Results
+		entry.BytesBefore += delta.BytesBefore
+		entry.BytesAfter += delta.BytesAfter
+		entry.TokensSaved += delta.TokensSaved
+		entry.Stored += delta.Stored
+		entry.Summarized += delta.Summarized
+		s.byTool[tool] = entry
+	}
 	s.mu.Unlock()
+}
+
+func copyToolStats(in map[string]economy.ToolStats) map[string]economy.ToolStats {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]economy.ToolStats, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 // Requests reports how many proxied requests the gateway handled.

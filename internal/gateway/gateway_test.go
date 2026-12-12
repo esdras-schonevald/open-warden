@@ -102,6 +102,9 @@ func TestGatewayCompactsToolOutput(t *testing.T) {
 		stats.InputBytesBefore <= stats.InputBytesAfter || stats.InputTokensSaved <= 0 {
 		t.Fatalf("unexpected stats: %+v", stats)
 	}
+	if got := stats.ByTool["shell"]; got.Results != 1 || got.TokensSaved <= 0 {
+		t.Fatalf("by-tool stats: %+v", stats.ByTool)
+	}
 }
 
 func TestGatewayForwardsAndAccountsUsage(t *testing.T) {
