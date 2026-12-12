@@ -222,3 +222,50 @@ func TestPrepareConfigImageModel(t *testing.T) {
 		t.Fatalf("image model def missing: %s", raw)
 	}
 }
+
+func TestPrepareConfigCodeMode(t *testing.T) {
+	cases := []struct {
+		mode string
+		want map[string]bool
+	}{
+		{"full", map[string]bool{"full_codemode": true}},
+		{"repl", map[string]bool{"full_codemode": true, "codemode_vm": true, "codemode_agents": true, "codemode_repl": true}},
+		{"off", map[string]bool{}},
+	}
+	for _, c := range cases {
+		env, cleanup, err := PrepareConfig(ConfigOptions{CodeMode: c.mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var path string
+		for _, kv := range env {
+			if strings.HasPrefix(kv, "OPENCODE_CONFIG=") {
+				path = strings.TrimPrefix(kv, "OPENCODE_CONFIG=")
+			}
+		}
+		if path == "" {
+			if len(c.want) > 0 {
+				t.Fatalf("mode %s: config path missing", c.mode)
+			}
+			continue
+		}
+		raw, err := os.ReadFile(path)
+		cleanup()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		exp, _ := doc["experimental"].(map[string]any)
+		for key, on := range c.want {
+			if got, _ := exp[key].(bool); got != on {
+				t.Fatalf("mode %s: %s=%v, want %v (%s)", c.mode, key, got, on, raw)
+			}
+		}
+		if c.mode == "off" && len(exp) > 0 {
+			t.Fatalf("off should not set experimental: %s", raw)
+		}
+	}
+}

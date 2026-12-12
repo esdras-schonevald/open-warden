@@ -346,6 +346,7 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*report.Run, error) {
 			Economy:      &r.Cfg.Economy,
 			DisableTools: r.disabledTools(),
 			ImageModel:   r.engineImageModel(),
+			CodeMode:     r.Cfg.Economy.CodeMode,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("prepare engine config: %w", err)
@@ -614,12 +615,14 @@ func (r *Runner) engineImageModel() string {
 // disabledTools removes the image tool from the disable list when image
 // generation is enabled.
 func (r *Runner) disabledTools() []string {
-	if r.Cfg.ImageModel == "" {
-		return r.Cfg.Economy.DisableTools
-	}
+	codeMode := r.Cfg.Economy.CodeMode
+	image := r.Cfg.ImageModel != ""
 	out := make([]string, 0, len(r.Cfg.Economy.DisableTools))
 	for _, tool := range r.Cfg.Economy.DisableTools {
-		if tool == "experimental_image_generate" || tool == "generate_image" {
+		if (tool == "experimental_image_generate" || tool == "generate_image") && image {
+			continue
+		}
+		if tool == "execute" && (codeMode == "full" || codeMode == "repl") {
 			continue
 		}
 		out = append(out, tool)

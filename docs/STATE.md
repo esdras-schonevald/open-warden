@@ -1,10 +1,10 @@
 # Project state
 
-Last updated: 2026-12-12 (0.11.1 image generation).
+Last updated: 2026-12-12 (0.12.0 Code Mode).
 
 ## Current version
 
-`0.11.1` (the repository tags up to `v0.8.3`; 0.11.x is the next minor line).
+`0.12.0` (the repository tags up to `v0.8.3`; 0.12.x is the next minor line).
 
 ## Delivered
 
@@ -110,6 +110,27 @@ Last updated: 2026-12-12 (0.11.1 image generation).
   (`images`, `image_cost`), in `RunRecord` history, and in the TUI consumption
   panel.
 
+### 0.12.0 — Code Mode
+
+- `economy.codemode: off | full | repl`; `run` defaults to `off`, the TUI
+  defaults to `full`. `--codemode full|repl` enables it for a run;
+  `--no-codemode`/`--codemode off` disables it in the TUI.
+- Engine config: `full` sets `experimental.full_codemode`; `repl` also sets
+  `codemode_vm`, `codemode_agents` and `codemode_repl`. `execute` is removed
+  from the disabled-tools list in Code Mode.
+- Code Mode is gated to engine **>= 2.5.1**; `doctor` reports the minimum.
+  The TUI header and splash show the active mode.
+- Discovery: `full_codemode` moves shell/read/edit/write/websearch into the
+  `execute` catalog (direct tools collapse to cancel/question/skill/subagent/
+  execute); `repl` adds persistent state plus `agent()`, `agent.start()` and
+  `llm()` helpers.
+- Benchmark with five 5 KB shell outputs: normal loop 203,793 request bytes /
+  7 requests; Code Mode 39,823 / 3 requests (**~80% fewer bytes**, ~51k vs ~10k
+  estimated tokens at bytes/4). The fixed catalog prompt is larger
+  (10.5k vs 6.6k chars), so simple tasks should stay `off`.
+- Integration test runs a real `execute` script through a session; the TUI
+  smoke test shows `codemode full` and a normal turn.
+
 ## Verification
 
 - `go test ./...` and `go vet ./...` pass.
@@ -135,6 +156,9 @@ Last updated: 2026-12-12 (0.11.1 image generation).
 - Image: registry resolution/public ref/image provider/price test, engine config
   injection test, and a gateway test asserting image requests skip the output
   cap and increment images/image cost.
+- Code Mode: engine flag injection tests, disabled-tools test, a real-engine
+  `execute` session test (2.5.1), TUI default-full smoke test, and the 5x5 KB
+  request-byte benchmark.
 
 ## Known limitations
 
@@ -161,6 +185,6 @@ Last updated: 2026-12-12 (0.11.1 image generation).
 
 ## Next
 
-0.12.x — optional integrations: Playwright via MCP (not bundled), full Code
-Mode if the upgraded engine exposes it, and external Headroom/ContextMode
-passthrough. See `docs/ROADMAP.md`.
+0.12.1 — general MCP passthrough (not bundled), Playwright as an example, and
+MCP + Code Mode composition. Then 0.12.2 token accounting by tool category to
+decide external Headroom/ContextMode. See `docs/ROADMAP.md`.

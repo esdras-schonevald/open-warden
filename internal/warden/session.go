@@ -238,6 +238,7 @@ func (r *Runner) prepareEngineConfig(primary string) ([]string, func(), error) {
 		Economy:      &r.Cfg.Economy,
 		DisableTools: r.disabledTools(),
 		ImageModel:   r.engineImageModel(),
+		CodeMode:     r.Cfg.Economy.CodeMode,
 	})
 }
 

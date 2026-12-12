@@ -51,6 +51,8 @@ economy:
   # Proxy-side tool-output compaction: off | lossless | balanced | aggressive.
   # Defaults to balanced (or off when mode is off).
   input_compaction: balanced
+  # Engine Code Mode: off | full | repl. Empty = off for run, full for tui.
+  # codemode: full
   # Tools removed from the agent (their schemas and the Code Mode catalog are
   # removed from the system prompt too). Set [] to keep everything.
   # disable_tools: [question, execute, generate_image, generate_video]

@@ -64,6 +64,9 @@ func TestEconomyDefaults(t *testing.T) {
 	if balanced.InputCompaction != "balanced" {
 		t.Fatalf("balanced input compaction: %q", balanced.InputCompaction)
 	}
+	if balanced.CodeMode != "" {
+		t.Fatalf("codemode must stay mode-dependent, got %q", balanced.CodeMode)
+	}
 	agg := &Economy{Mode: "aggressive"}
 	agg.Defaults()
 	if agg.ToolOutput.MaxLines != 100 || agg.Compaction.KeepTokens != 4000 ||
@@ -119,6 +122,16 @@ func TestEconomyValidate(t *testing.T) {
 		c.Economy.InputCompaction = mode
 		if err := c.Validate(); err != nil {
 			t.Fatalf("input_compaction %s should validate: %v", mode, err)
+		}
+	}
+	c.Economy.CodeMode = "invalid"
+	if err := c.Validate(); err == nil {
+		t.Fatal("invalid codemode must fail validation")
+	}
+	for _, mode := range []string{"", "off", "full", "repl"} {
+		c.Economy.CodeMode = mode
+		if err := c.Validate(); err != nil {
+			t.Fatalf("codemode %q should validate: %v", mode, err)
 		}
 	}
 }

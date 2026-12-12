@@ -145,6 +145,9 @@ func (m *Model) headerView() string {
 	}
 	left := fmt.Sprintf(" open warden v%s ", m.opts.Version)
 	parts := []string{model, economy}
+	if cm := m.opts.Cfg.Economy.CodeMode; cm != "" && cm != "off" {
+		parts = append(parts, "codemode "+cm)
+	}
 	if m.width >= 110 {
 		parts = append(parts, workdir)
 	}
@@ -196,7 +199,11 @@ func (m *Model) splashView(width, height int) string {
 	if workdir == "" {
 		workdir = "."
 	}
-	b.WriteString(styleDim.Render(fmt.Sprintf("%s · %s · %s", m.currentModel(), m.opts.Cfg.Economy.Mode, workdir)))
+	entry := fmt.Sprintf("%s · %s · %s", m.currentModel(), m.opts.Cfg.Economy.Mode, workdir)
+	if cm := m.opts.Cfg.Economy.CodeMode; cm != "" && cm != "off" {
+		entry = fmt.Sprintf("%s · %s · codemode %s · %s", m.currentModel(), m.opts.Cfg.Economy.Mode, cm, workdir)
+	}
+	b.WriteString(styleDim.Render(entry))
 	b.WriteString("\n\n")
 	b.WriteString(styleNotice.Render("Type a task. Enter sends, Ctrl+J adds a line, Esc interrupts."))
 	if m.starting {

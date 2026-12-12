@@ -120,6 +120,9 @@ type Economy struct {
 	// InputCompaction controls proxy-side tool-output compaction:
 	// off | lossless | balanced | aggressive. Empty means the economy default.
 	InputCompaction string `yaml:"input_compaction"`
+	// CodeMode enables the engine's Code Mode: off | full | repl. Empty leaves
+	// the mode-dependent default (off for run, full for tui).
+	CodeMode string `yaml:"codemode"`
 }
 
 // On reports whether the economy mode is active.
@@ -259,6 +262,11 @@ func (c *Config) Validate() error {
 	case "", "off", "lossless", "balanced", "aggressive":
 	default:
 		return fmt.Errorf("config: economy.input_compaction must be off, lossless, balanced or aggressive")
+	}
+	switch c.Economy.CodeMode {
+	case "", "off", "full", "repl":
+	default:
+		return fmt.Errorf("config: economy.codemode must be off, full or repl")
 	}
 	if c.ContextWindow < 0 {
 		return fmt.Errorf("config: context_window must not be negative")

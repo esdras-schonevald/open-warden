@@ -71,6 +71,19 @@ The managed free tier is the only direct path (attestation requires the engine
 client). Everything else is proxied. The gateway binds loopback and requires a
 per-process token (`x-warden-gateway`).
 
+## Code Mode
+
+On engine >= 2.5.1 warden can enable the engine's Code Mode. `full` sets
+`experimental.full_codemode`; the agent writes JavaScript that calls
+`tools.shell`, `tools.read`, `tools.edit`, `tools.write` and `tools.websearch`
+inside the confined runtime, so intermediate outputs stay in the sandbox and
+only the returned value is sent to the model. `repl` adds `codemode_vm`,
+`codemode_agents` and `codemode_repl`: persistent top-level state plus
+`agent()`, `agent.start()` and `llm()` helpers. `run` defaults to `off`; the TUI
+defaults to `full`; `--codemode`/`--no-codemode` override. `execute` is removed
+from the disabled-tools list in Code Mode. The catalog prompt is larger than
+the direct-tools prompt, so simple one-shot tasks should stay off.
+
 ## Image generation
 
 When `image_model` is set, warden injects a separate internal provider

@@ -172,6 +172,8 @@ Common flags for `run` / `agents`:
 | `--subagents-fallback <alias>` | Subagent fallback model. |
 | `--report-file <file>` | Write the run report as JSON while still streaming text. |
 | `--image-model <alias>` | Enable the native image tool with this image model (e.g. `z-image-turbo`). |
+| `--codemode <mode>` | Code Mode: `off`, `full` or `repl` (`run` defaults to `off`). |
+| `--no-codemode` | Disable Code Mode in the interactive interface (TUI defaults to `full`). |
 
 `models` accepts `--all` (include models whose provider key is not set) and
 `--json`. `providers` accepts `--json`. Neither needs a configuration file.
@@ -179,6 +181,40 @@ Common flags for `run` / `agents`:
 The prompt comes from arguments, `--prompt-file`, or stdin when piped.
 
 Exit codes: `0` success, `1` failure, `2` usage error, `3` budget reached.
+
+## Code Mode
+
+On engine 2.5.1+, warden can enable the engine's **Code Mode**: the agent writes
+JavaScript that calls tools inside a confined runtime and returns only the
+composed result, so intermediate tool outputs never inflate the model context.
+This is the same idea as programmatic tool calling / Code Mode.
+
+```bash
+open-warden run --codemode full -m deepseek-flash "Triagem de logs e resumo"
+open-warden tui --codemode repl -m deepseek-flash
+open-warden tui --no-codemode            # TUI defaults to full
+```
+
+| Mode | Engine flags | Use |
+|---|---|---|
+| `off` | none | default for `run`; cheapest fixed prompt |
+| `full` | `experimental.full_codemode` | multi-tool tasks; direct tools reduced to `execute` + management |
+| `repl` | full + `codemode_vm` + `codemode_agents` + `codemode_repl` | long/TUI sessions; persistent REPL, `agent()` and `llm()` helpers |
+
+The **interactive interface defaults to `full`**; `run` defaults to `off`. The
+mode is also configurable:
+
+```yaml
+economy:
+  codemode: full   # off | full | repl
+```
+
+Code Mode requires engine ≥ 2.5.1; `open-warden doctor` reports the engine
+version and the minimum. The system prompt/tool catalog is larger than the
+direct-tools prompt, so use `off` for simple one-shot tasks. A synthetic
+benchmark with five 5 KB tool outputs showed **~80% fewer request bytes** with
+Code Mode (203,793 → 39,823 bytes; 7 → 3 requests). Tool outputs stay in the
+sandbox; only the script result reaches the model.
 
 ## Interactive mode
 
@@ -195,6 +231,8 @@ Exit codes: `0` success, `1` failure, `2` usage error, `3` budget reached.
 - **Ephemeral by default**: the engine session is deleted on exit. Use
   `--keep-session` to keep it.
 - **ASCII logo** and the open-warden version. Hide the logo with `--no-logo`.
+- **Code Mode on by default** (`full`); disable with `--no-codemode` or
+  `--codemode off`.
 
 ```bash
 open-warden tui -c warden.yaml -m qwen-coder-30b --budget 2.00
@@ -720,6 +758,14 @@ through the state volume, and no engine details to scrape.
 - Pass provider keys as environment variables, never in the config file.
 
 ## Publishing
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`: it lints/tests, builds the
+Docker image, pushes `vX.Y.Z` and `X.Y.Z`, updates `latest` only for the highest
+tag, and creates a GitHub release for that highest tag. Configure the repository
+secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`; without them the image is
+built but not pushed.
+
+Manual fallback:
 
 ```bash
 IMAGE=esdrasschonevald/open-warden make push VERSION=0.1.0

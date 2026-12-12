@@ -27,7 +27,9 @@ actual consumption of every delivery in `docs/STATE.md` using
 | 0.10.1 | Retention/GC: `open-warden gc` for side files/index and engine sessions, disk/session report in `doctor`, TUI transcript cap | 2.0.29 | $0.50 | done |
 | 0.11.0 | Engine upgrade to 2.5.1 + contract suite (2.0.29 baseline, 2.5.1 current), `engine-contract` workflow, version gates in `doctor` | 2.5.1 | $1.50 | done |
 | 0.11.1 | Image generation: `--image-model`, registry entry for `siliconflow/Tongyi-MAI/Z-Image-Turbo`, gateway image accounting, per-image budget/report | ≥ 2.2.2 | $1.00 | done |
-| 0.12.x | Optional integrations: Playwright via MCP (not bundled), full Code Mode if the upgraded engine exposes it, external Headroom/ContextMode passthrough | depends | $1.00+ | next |
+| 0.12.0 | Code Mode: `off/full/repl`, TUI default full, run default off with `--codemode`, engine gate 2.5.1, benchmark and session tests | 2.5.1 | $1.50 | done |
+| 0.12.1 | General MCP passthrough (not bundled), Playwright as an example, MCP + Code Mode composition | 2.5.1 | $1.00 | next |
+| 0.12.2 | Token accounting by tool category (command/read/webfetch/MCP/subagent) to decide external Headroom/ContextMode | 2.5.1 | $0.50 | planned |
 
 Envelope for all milestones above: **8.5–22.5M input tokens, 0.8–2.2M output
 tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
@@ -75,13 +77,24 @@ tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
    RPM, and their per-image cost is counted by the gateway and included in the
    budget, report and TUI consumption panel.
 
+## 0.12.0 acceptance criteria
+
+1. `run` defaults to `off`; `--codemode full|repl` enables it. `tui` defaults to
+   `full`; `--no-codemode`/`--codemode off` disables it.
+2. The engine config receives `experimental.full_codemode` (and the REPL flags
+   for `repl`); `execute` is removed from the disabled-tools list in Code Mode.
+3. Code Mode is gated to engine >= 2.5.1; `doctor` reports the minimum.
+4. A real-engine session test drives an `execute` script and receives only the
+   composed result; the TUI header shows the active mode.
+5. Benchmark recorded: five 5 KB tool outputs, 203,793 -> 39,823 request bytes
+   (~80% fewer) and 7 -> 3 requests.
+
 ## Open decisions
 
 - Side files default to `<state dir>/context/`; retention is implemented by
   `open-warden gc` (0.10.1).
 - The recall MCP is optional and deferred; the JSONL index plus the agent's
   existing `read`/`grep`/`shell` tools cover recall for now.
-- Full Code Mode is only promised if the upgraded engine exposes the coding
-  tools in its Code Mode catalog; otherwise the subagent + side-file recall
-  path remains the documented equivalent.
+- Full Code Mode is available in 2.5.1 behind `experimental.full_codemode` and
+  is now implemented (0.12.0).
 - Image generation stays disabled by default until 0.11.1.

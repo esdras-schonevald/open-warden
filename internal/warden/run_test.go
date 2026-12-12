@@ -311,3 +311,32 @@ func TestComposePromptEconomyModes(t *testing.T) {
 		t.Fatal("aggressive economy policy missing")
 	}
 }
+
+func TestDisabledToolsCodeModeAndImage(t *testing.T) {
+	cfg := &config.Config{Model: "qwen-coder-30b", StateFile: t.TempDir() + "/state.json"}
+	cfg.Defaults()
+	r := &Runner{Cfg: cfg}
+	if !containsTool(r.disabledTools(), "execute") {
+		t.Fatal("execute should be disabled by default")
+	}
+	cfg.Economy.CodeMode = "full"
+	if containsTool(r.disabledTools(), "execute") {
+		t.Fatal("execute should be enabled in Code Mode")
+	}
+	cfg.ImageModel = "z-image-turbo"
+	if containsTool(r.disabledTools(), "generate_image") {
+		t.Fatal("generate_image should be enabled when image_model is set")
+	}
+	if !containsTool(r.disabledTools(), "generate_video") {
+		t.Fatal("generate_video should stay disabled")
+	}
+}
+
+func containsTool(list []string, want string) bool {
+	for _, tool := range list {
+		if tool == want {
+			return true
+		}
+	}
+	return false
+}

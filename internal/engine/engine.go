@@ -26,6 +26,7 @@ import (
 const (
 	MinInteractive = "2.0.29"
 	MinImage       = "2.2.2"
+	MinCodeMode    = "2.5.1"
 )
 
 // Version returns the engine version reported by `<binary> --version`.
@@ -253,6 +254,8 @@ type ConfigOptions struct {
 	DisableTools []string
 	// ImageModel is the engine model reference used by the native image tool.
 	ImageModel string
+	// CodeMode is off, full or repl.
+	CodeMode string
 }
 
 // PrepareConfig writes a scoped engine config (subagent policy and provider
@@ -369,12 +372,20 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 		cfg["providers"] = providers
 	}
 
+	exp := map[string]any{}
 	if opts.ImageModel != "" {
-		exp, _ := cfg["experimental"].(map[string]any)
-		if exp == nil {
-			exp = map[string]any{}
-		}
 		exp["image_generate"] = map[string]any{"model": opts.ImageModel}
+	}
+	switch opts.CodeMode {
+	case "full":
+		exp["full_codemode"] = true
+	case "repl":
+		exp["full_codemode"] = true
+		exp["codemode_vm"] = true
+		exp["codemode_agents"] = true
+		exp["codemode_repl"] = true
+	}
+	if len(exp) > 0 {
 		cfg["experimental"] = exp
 	}
 

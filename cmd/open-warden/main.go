@@ -33,7 +33,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
-var version = "0.11.1"
+var version = "0.12.0"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -120,6 +120,8 @@ Common flags for run/agents/tui:
       --context-window <n>   hard context window in tokens (e.g. 64K, 2M)
       --max-output <n>       hard per-request output cap in tokens (e.g. 32K)
       --image-model <alias>  image generation model (e.g. z-image-turbo)
+      --codemode <mode>      Code Mode: off|full|repl (tui defaults to full)
+      --no-codemode          disable Code Mode in the interactive interface
       --no-economy           disable the economy mode
       --subagents-model <m>  model alias used by subagents
       --subagents-fallback <m>  subagent fallback model alias
@@ -165,6 +167,8 @@ type runFlags struct {
 	contextWindow config.Tokens
 	maxOutput     config.Tokens
 	imageModel    string
+	codeMode      string
+	noCodeMode    bool
 }
 
 func parseRunFlags(fs *flag.FlagSet) *runFlags {
@@ -195,6 +199,8 @@ func parseRunFlags(fs *flag.FlagSet) *runFlags {
 	fs.Var(&rf.contextWindow, "context-window", "hard context window in tokens (e.g. 64K, 2M)")
 	fs.Var(&rf.maxOutput, "max-output", "hard per-request output cap in tokens (e.g. 32K)")
 	fs.StringVar(&rf.imageModel, "image-model", "", "image generation model alias (e.g. z-image-turbo)")
+	fs.StringVar(&rf.codeMode, "codemode", "", "Code Mode: off|full|repl")
+	fs.BoolVar(&rf.noCodeMode, "no-codemode", false, "disable Code Mode (tui default is full)")
 	return rf
 }
 
@@ -269,6 +275,19 @@ func cmdRun(args []string, multi bool) int {
 	})
 	if err := applyImageModel(cfg, rf.imageModel); err != nil {
 		return fail(err)
+	}
+	if err := applyCodeMode(cfg, rf, false); err != nil {
+		return fail(err)
+	}
+	if cfg.Economy.CodeMode != "off" {
+		if err := ensureEngineMin(cfg.EngineBin, engine.MinCodeMode, "Code Mode"); err != nil {
+			return fail(err)
+		}
+	}
+	if cfg.ImageModel != "" {
+		if err := ensureEngineMin(cfg.EngineBin, engine.MinImage, "image generation"); err != nil {
+			return fail(err)
+		}
 	}
 	if err := validateContextWindow(cfg); err != nil {
 		return fail(err)
@@ -463,6 +482,45 @@ func applyImageModel(cfg *config.Config, name string) error {
 	return nil
 }
 
+func applyCodeMode(cfg *config.Config, rf *runFlags, tui bool) error {
+	if rf.noCodeMode && rf.codeMode != "" {
+		return fmt.Errorf("use either --codemode or --no-codemode")
+	}
+	mode := cfg.Economy.CodeMode
+	if rf.noCodeMode {
+		mode = "off"
+	} else if rf.codeMode != "" {
+		mode = rf.codeMode
+	}
+	if mode == "" {
+		if tui {
+			mode = "full"
+		} else {
+			mode = "off"
+		}
+	}
+	switch mode {
+	case "off", "full", "repl":
+	default:
+		return fmt.Errorf("invalid --codemode %q (use off, full or repl)", mode)
+	}
+	cfg.Economy.CodeMode = mode
+	return nil
+}
+
+func ensureEngineMin(bin, min, feature string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	v, err := engine.Version(ctx, bin)
+	if err != nil {
+		return fmt.Errorf("check engine version for %s: %w", feature, err)
+	}
+	if engine.CompareVersions(v, min) < 0 {
+		return fmt.Errorf("%s requires engine >= %s (found %s)", feature, min, v)
+	}
+	return nil
+}
+
 func cmdTUI(args []string) int {
 	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -506,6 +564,19 @@ func cmdTUI(args []string) int {
 	}
 	if err := applyImageModel(cfg, rf.imageModel); err != nil {
 		return fail(err)
+	}
+	if err := applyCodeMode(cfg, rf, true); err != nil {
+		return fail(err)
+	}
+	if cfg.Economy.CodeMode != "off" {
+		if err := ensureEngineMin(cfg.EngineBin, engine.MinCodeMode, "Code Mode"); err != nil {
+			return fail(err)
+		}
+	}
+	if cfg.ImageModel != "" {
+		if err := ensureEngineMin(cfg.EngineBin, engine.MinImage, "image generation"); err != nil {
+			return fail(err)
+		}
 	}
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name != "max-output" {
@@ -1313,6 +1384,9 @@ func cmdDoctor(args []string) int {
 				detail += " (interactive mode requires >= " + engine.MinInteractive + ")"
 			} else if engine.CompareVersions(version, engine.MinImage) < 0 {
 				detail += " (image generation requires >= " + engine.MinImage + ")"
+			}
+			if engine.CompareVersions(version, engine.MinCodeMode) < 0 {
+				detail += " (Code Mode requires >= " + engine.MinCodeMode + ")"
 			}
 			add("engine-version", estatus, detail)
 		}
