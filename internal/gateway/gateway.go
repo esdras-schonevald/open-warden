@@ -156,6 +156,30 @@ func (s *Server) Truncated() int {
 	return s.truncated
 }
 
+// Stats is a point-in-time snapshot of gateway enforcement counters.
+type Stats struct {
+	Requests        int `json:"requests"`
+	Capped          int `json:"capped"`
+	Truncated       int `json:"truncated"`
+	Trimmed         int `json:"trimmed_messages"`
+	TrimmedTokens   int `json:"trimmed_tokens"`
+	EffectiveOutput int `json:"effective_output"`
+}
+
+// Stats returns the gateway counters in one lock.
+func (s *Server) Stats() Stats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Stats{
+		Requests:        s.requests,
+		Capped:          s.capped,
+		Truncated:       s.truncated,
+		Trimmed:         s.trimmed,
+		TrimmedTokens:   s.trimmedTokens,
+		EffectiveOutput: s.effectiveOutput,
+	}
+}
+
 // Requests reports how many proxied requests the gateway handled.
 func (s *Server) Requests() int {
 	s.mu.Lock()

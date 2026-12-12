@@ -110,6 +110,12 @@ type Economy struct {
 	Media           *Media      `yaml:"media"`
 	MaxOutputTokens *int        `yaml:"max_output_tokens"`
 	MaxInputTokens  int         `yaml:"max_input_tokens"`
+	// DisableTools removes tools from the agent. By default the economy modes
+	// disable "question" (useless without an interactive user) and "execute"
+	// (the engine's Code Mode catalog, which is verbose and, in the current
+	// engine, only exposes management tools). Set an explicit empty list to
+	// keep them.
+	DisableTools []string `yaml:"disable_tools"`
 }
 
 // On reports whether the economy mode is active.
@@ -263,6 +269,9 @@ func (e *Economy) Defaults() {
 	}
 	if e.Mode == "off" {
 		return
+	}
+	if e.DisableTools == nil {
+		e.DisableTools = []string{"question", "execute", "experimental_image_generate"}
 	}
 	if e.ToolOutput == nil {
 		if e.Mode == "aggressive" {

@@ -1,0 +1,61 @@
+# Roadmap
+
+Delivery is token-budgeted, not day-estimated. Budgets use the `deepseek-flash`
+registry price (input $0.15/M, output $0.60/M, cache read $0.003/M) and assume
+~50% cached input. Treat them as planning envelopes, not guarantees. Record the
+actual consumption of every delivery in `docs/STATE.md` using
+`open-warden report --json`.
+
+## Compatibility policy
+
+- `run` and `agents` remain the primary, stateless product. Their CLI, exit
+  codes and report JSON are additive-only.
+- The interactive interface is additive and uses the engine's local `serve`
+  API. It is the only mode that keeps an engine session, and that session is
+  ephemeral by default.
+- Engine upgrades are isolated in their own delivery and gated by the contract
+  suite. Features that require a newer engine are never mixed into a delivery
+  that targets the current pinned engine.
+
+## Milestones
+
+| Version | Delivery | Engine | Budget | Status |
+|---|---|---|---|---|
+| 0.9.0 | Interactive interface (`tui`) with serve+SSE, consumption panel, logo/version, session budget, ephemeral sessions; economy tool disabling | 2.0.29 | $1.50 | done |
+| 0.9.1 | Native token economy v1: proxy-side tool-output compaction, ANSI strip, JSON minification, command-aware summaries, side-file recall, compression metrics in report/TUI | 2.0.29 | $1.50 | next |
+| 0.10.0 | Context store v2: metadata index + recall MCP (optional), stronger subagent delegation policy for high-volume output | 2.0.29 | $1.00 | planned |
+| 0.10.1 | Retention/GC: `open-warden gc`, disk/session report in `doctor`, log/transcript caps | 2.0.29 | $0.50 | planned |
+| 0.11.0 | Engine upgrade + contract suite (2.0.29 baseline, 2.3.x and current stable), version gates in `doctor`, release matrix | upgrade | $1.50 | planned |
+| 0.11.1 | Image generation: `--image-model`, registry entry for `siliconflow/Tongyi-MAI/Z-Image-Turbo`, gateway image accounting, per-image budget/report | ≥ 2.2.2 | $1.00 | planned |
+| 0.12.x | Optional integrations: Playwright via MCP (not bundled), full Code Mode if the upgraded engine exposes it, external Headroom/ContextMode passthrough | depends | $1.00+ | planned |
+
+Envelope for all milestones above: **8.5–22.5M input tokens, 0.8–2.2M output
+tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
+
+## 0.9.1 acceptance criteria
+
+1. Tool results sent to providers are compacted deterministically; identical
+   history produces identical bytes.
+2. ANSI escapes are removed and valid JSON payloads are minified losslessly.
+3. Command-aware summaries keep failures, errors, stack traces and exit
+   summaries; passing/noisy lines are collapsed for `go test`, `npm/pnpm/yarn
+   test`, `pytest`, `git status/diff/log`, `rg/grep`, `ls/tree`.
+4. Outputs that are summarized or truncated are written to a side file with
+   `0600`; the model receives a bounded summary plus the absolute path for
+   recall with its existing `read`/`grep`/`shell` tools.
+5. Gateway stats and the run report expose bytes before/after, compacted tool
+   results and estimated tokens saved; the TUI consumption panel shows them.
+6. Compaction is configurable (`off`, `lossless`, `balanced`, `aggressive`) and
+   defaults to `balanced` for economy modes. `off` restores byte-for-byte
+   behavior.
+7. Gateway, engine, config and UI tests pass; the one-shot and interactive
+   integration tests pass against the pinned 2.0.29.
+
+## Open decisions
+
+- Side-file location defaults to `<workdir>/.warden/context/`; retention is
+  owned by 0.10.1.
+- Full Code Mode is only promised if the upgraded engine exposes the coding
+  tools in its Code Mode catalog; otherwise the subagent + side-file recall
+  path remains the documented equivalent.
+- Image generation stays disabled by default until 0.11.1.

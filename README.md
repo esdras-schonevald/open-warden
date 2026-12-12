@@ -54,6 +54,19 @@ the user.
     fallback chain.
 13. One-off runs against any OpenAI-compatible endpoint with `--base-url` and
     `--api-key`, still routed through the gateway.
+14. An optional full-screen interactive interface (`tui`) with a session
+    budget, multi-line prompt and live consumption panel. One-shot `run`/
+    `agents` remain stateless and unchanged; interactive sessions are
+    ephemeral by default.
+
+## Project docs
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — components, request flow and
+  invariants.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) — token-budgeted milestones and the
+  compatibility policy.
+- [`docs/STATE.md`](docs/STATE.md) — what is delivered, verified and still
+  pending.
 
 ## Quick start with Docker
 
@@ -108,6 +121,8 @@ make test           # unit + integration tests
 ## CLI
 
 ```
+open-warden                     Open the interactive interface (TTY)
+open-warden tui                 Open the interactive interface
 open-warden run [prompt...]     Run one agent
 open-warden agents [task...]    Run every configured agent in parallel
 open-warden models              List available models (alias, context, price)
@@ -150,6 +165,44 @@ Common flags for `run` / `agents`:
 The prompt comes from arguments, `--prompt-file`, or stdin when piped.
 
 Exit codes: `0` success, `1` failure, `2` usage error, `3` budget reached.
+
+## Interactive mode
+
+`open-warden` (or `open-warden tui`) opens a full-screen interface. It is an
+**additive** mode: one-shot `run`/`agents` behavior is unchanged.
+
+- **Full screen** with a multi-line prompt (`Enter` sends, `Ctrl+J` adds a line).
+- **Consumption panel** with budget, cost, tokens (input/output/reasoning/cache),
+  requests, per-model cost, proactive rate-limit windows and gateway counters.
+- **Streaming** assistant text, reasoning, tool cards and fallback notices.
+- **Session budget**: `--budget` is enforced across the session; `Esc` interrupts
+  the current turn.
+- **Ephemeral by default**: the engine session is deleted on exit. Use
+  `--keep-session` to keep it.
+- **ASCII logo** and the open-warden version. Hide the logo with `--no-logo`.
+
+```bash
+open-warden tui -c warden.yaml -m qwen-coder-30b --budget 2.00
+# or, on a TTY:
+open-warden
+```
+
+With Docker, the interface needs a TTY:
+
+```bash
+docker run --rm -it \
+  -e SILICONFLOW_API_KEY -e DEEPSEEK_API_KEY \
+  -v "$PWD:/workspace" -v warden-data:/data \
+  esdrasschonevald/open-warden:latest \
+  tui -c /workspace/warden.yaml
+```
+
+Interactive mode currently requires `run.auto_approve: true` (the default);
+interactive permission prompts are a later phase. The same flags as `run` apply,
+except `--json`, `--quiet`, `--prompt-file`, `--report-file` and `--timeout`.
+
+Commands inside the interface: `/model <alias>`, `/budget <usd>`, `/cost`,
+`/clear`, `/new`, `/help`, `/quit`.
 
 ## Usage examples
 
@@ -363,6 +416,18 @@ Economy mode adds prevention rules on top:
 | `relaxed` | selective reads, summaries, artifacts | 200 lines / 20 KB | keep 16k / buffer 32k |
 | `generous` | selective reads, summaries, artifacts | 200 lines / 20 KB | keep 32k / buffer 64k |
 | `aggressive` | stricter | 100 lines / 10 KB | keep 4k / buffer 8k |
+
+When economy is on, `question`, `execute` and `experimental_image_generate`
+are disabled by default. Removing a tool also removes its JSON schema and, for
+`execute`, the Code Mode catalog from the system prompt. On the current engine
+that is about **1.2k fewer tokens per request**. Set `economy.disable_tools: []`
+to keep them, or list specific tools:
+
+```yaml
+economy:
+  mode: balanced
+  disable_tools: [question, execute, experimental_image_generate]
+```
 
 The output cap is **independent of the mode**: `economy.max_output_tokens`
 defaults to **32768**, and an explicit `0` disables the cap. The

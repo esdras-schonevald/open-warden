@@ -141,6 +141,42 @@ type Admission struct {
 	Tokens   int
 }
 
+// WindowUsage is a point-in-time view of a model's sliding windows.
+type WindowUsage struct {
+	RPMUsed, RPMLimit int
+	TPMUsed, TPMLimit int
+	RPDUsed, RPDLimit int
+	TPDUsed, TPDLimit int
+	WaitFor           time.Duration
+}
+
+// Usage returns live counters for the model's four windows. A zero limit means
+// unlimited (the application did not define one).
+func (l *Limiter) Usage(model string, estTokens int) WindowUsage {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	model = normalize(model)
+	now := time.Now()
+	base := l.resolve(model)
+	lm := base.For(model)
+	w := l.window(model)
+	reqs, toks := prune(w, now)
+	rpm, tpm := countSince(reqs, toks, now, time.Minute)
+	rpd, tpd := countSince(reqs, toks, now, 24*time.Hour)
+	free := nextFree(lm, w, estTokens, now)
+	var wait time.Duration
+	if !free.IsZero() && free.After(now) {
+		wait = free.Sub(now)
+	}
+	return WindowUsage{
+		RPMUsed: rpm, RPMLimit: lm.RPM,
+		TPMUsed: tpm, TPMLimit: lm.TPM,
+		RPDUsed: rpd, RPDLimit: lm.RPD,
+		TPDUsed: tpd, TPDLimit: lm.TPD,
+		WaitFor: wait,
+	}
+}
+
 // Admit checks (without consuming) whether the model accepts one more
 // request of estTokens right now.
 func (l *Limiter) Admit(model string, estTokens int) Admission {

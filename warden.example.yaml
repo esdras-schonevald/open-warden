@@ -44,6 +44,9 @@ subagents:
 # prevention rules and context/output safeguards.
 economy:
   mode: balanced   # off | balanced | relaxed | generous | aggressive
+  # Tools removed from the agent (their schemas and the Code Mode catalog are
+  # removed from the system prompt too). Set [] to keep everything.
+  # disable_tools: [question, execute, experimental_image_generate]
   # Optional explicit overrides (defaults come from the mode):
   # tool_output: {max_lines: 200, max_bytes: 20480}
   # compaction: {auto: true, keep_tokens: 8000, buffer: 16000}

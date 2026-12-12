@@ -1,0 +1,128 @@
+# Architecture
+
+`open-warden` is a guarded execution layer around an embedded inference engine.
+The engine's name, flags and raw output are an implementation detail: the
+application only exposes warden concepts (models, budgets, limits, fallbacks).
+
+## Components
+
+```
+CLI (cmd/open-warden)
+├─ run / agents ──────────────► warden.Runner (one-shot)
+│                                ├─ limiter (RPM/TPM/RPD/TPD)
+│                                ├─ engine wrapper (engine run --format json)
+│                                ├─ usage collector (engine SQLite tree)
+│                                └─ report / state
+├─ tui ───────────────────────► ui.Model (bubbletea)
+│                                └─ warden.Session
+│                                   ├─ engineserver (engine serve, HTTP + SSE)
+│                                   ├─ gateway (loopback request proxy)
+│                                   ├─ limiter / budget watcher
+│                                   └─ usage collector
+└─ models / providers / doctor / report / validate
+```
+
+### One-shot path
+
+`Runner.Run` composes the global prompt, agent prompt, fixed delegation/economy
+policies and the task, picks a model through proactive admission, starts the
+engine in standalone mode, streams text and enforces the per-run budget. State
+and rate-limit windows are persisted in `state.json`; usage is read from the
+engine database after each attempt. This path is unchanged by the interactive
+mode.
+
+### Interactive path (0.9.0)
+
+1. On the first prompt, `Runner.StartSession` builds the scoped engine config
+   (gateway provider overrides, subagent policy, economy, disabled tools) and
+   starts `engine serve` on `127.0.0.1:0`.
+2. The server prints its URL and a random password on stdout. Warden parses
+   both, keeps them in memory, and speaks HTTP Basic Auth to the API. The
+   password and engine details are never logged or shown.
+3. Warden creates a session, selects the admitted model, and subscribes to the
+   SSE event stream.
+4. `Session.Send` composes the first prompt once (global + policy + task) and
+   later sends only the user's text. Each turn re-runs proactive admission and
+   may switch the session model.
+5. SSE events are translated into `warden.SessionEvent` values. The UI never
+   sees engine event names or API shapes.
+6. A budget watcher polls the session tree, updates the usage snapshot and
+   interrupts at the ceiling. Permission requests are auto-answered while
+   `run.auto_approve` is true.
+7. On exit, the session is interrupted and deleted (unless `--keep-session`),
+   the engine server process group is terminated and the scoped config is
+   removed.
+
+The one-shot and interactive paths share the gateway, limiter, state, registry,
+usage collector and economy policy, so they cannot drift on enforcement.
+
+## Request flow
+
+```
+engine ──► 127.0.0.1:<port>/<provider>/... ──► warden gateway ──► provider
+                                                  │
+                                                  ├─ proactive admission
+                                                  ├─ context window / trim
+                                                  ├─ output cap
+                                                  └─ SSE usage reconciliation
+```
+
+The managed free tier is the only direct path (attestation requires the engine
+client). Everything else is proxied. The gateway binds loopback and requires a
+per-process token (`x-warden-gateway`).
+
+## Token economy
+
+Economy is application policy, not user prompt text:
+
+- fixed delegation policy (always injected);
+- prompt rules per mode;
+- engine tool-output caps and compaction settings;
+- disabled tools (`question`, `execute`, `experimental_image_generate` by
+  default) which removes schemas and the Code Mode catalog from the system
+  prompt;
+- per-request output cap and hard context window.
+
+The next layer (0.9.1) is implemented in the **gateway**, before the provider
+request:
+
+1. Detect tool results in OpenAI Chat Completions and Anthropic Messages.
+2. Remove ANSI, minify valid JSON losslessly, apply command-aware summaries and
+   bounded head/tail rules.
+3. Store summarized/truncated originals in a side file and send the model a
+   bounded summary plus the absolute path for recall.
+4. Record bytes before/after and estimated tokens saved in gateway stats and the
+   run report.
+
+Compaction is deterministic so repeated requests keep a stable prefix.
+
+## Data and persistence
+
+- `state.json`: rate-limit windows and the last 500 run records (flock-protected,
+  merged across processes).
+- Engine database (`XDG_DATA_HOME/opencode/opencode.db`): per-session tokens,
+  cost and messages; read-only access from warden.
+- `.warden/context/`: future side files for reversible tool-output compaction.
+- Temporary scoped engine configs: created with `0600` per run/session and
+  removed on exit.
+
+## Security invariants
+
+- API keys come from the environment or secret files; never from `warden.yaml`.
+- The engine's URL, password, provider ids and error vocabulary are sanitized
+  before reaching users.
+- The gateway and the engine server bind loopback only.
+- Interactive mode currently requires `run.auto_approve: true`; interactive
+  permission prompts are a later milestone.
+- Interactive sessions are ephemeral by default to limit disk growth; one-shot
+  runs keep the existing behavior until GC (0.10.1).
+
+## Testing strategy
+
+- Unit tests for config, limiter, gateway, engine config generation, usage and
+  report.
+- UI tests for splash/logo, event lifecycles, tool cards and formatting.
+- Hermetic integration tests with a fake OpenAI-compatible provider, run
+  against the real engine binary when available (`OPENCODE_BIN` or `opencode` in
+  PATH). They cover both the one-shot path and the serve/SSE session path.
+- PTY smoke tests for the full-screen interface.

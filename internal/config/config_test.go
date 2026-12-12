@@ -52,6 +52,9 @@ func TestEconomyDefaults(t *testing.T) {
 		balanced.MaxOutputTokens == nil || *balanced.MaxOutputTokens != DefaultMaxOutputTokens {
 		t.Fatalf("balanced defaults wrong: %+v", balanced)
 	}
+	if len(balanced.DisableTools) != 3 || balanced.DisableTools[0] != "question" || balanced.DisableTools[1] != "execute" || balanced.DisableTools[2] != "experimental_image_generate" {
+		t.Fatalf("balanced should disable question, execute and image generation: %+v", balanced.DisableTools)
+	}
 	agg := &Economy{Mode: "aggressive"}
 	agg.Defaults()
 	if agg.ToolOutput.MaxLines != 100 || agg.Compaction.KeepTokens != 4000 ||

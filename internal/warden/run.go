@@ -32,6 +32,9 @@ type Options struct {
 	Workdir  string
 	JSON     bool
 	Quiet    bool
+	// KeepSession keeps the engine session after an interactive session ends.
+	// One-shot runs ignore it.
+	KeepSession bool
 }
 
 // Runner executes warden runs.
@@ -333,9 +336,10 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*report.Run, error) {
 			Model:   registry.EngineRef(subModel),
 		}
 		env, cleanup, err := engine.PrepareConfig(engine.ConfigOptions{
-			Subagents: pol,
-			Providers: r.providerOverrides(),
-			Economy:   &r.Cfg.Economy,
+			Subagents:    pol,
+			Providers:    r.providerOverrides(),
+			Economy:      &r.Cfg.Economy,
+			DisableTools: r.Cfg.Economy.DisableTools,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("prepare engine config: %w", err)

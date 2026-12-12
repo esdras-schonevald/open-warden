@@ -1,0 +1,131 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/bubbles/textarea"
+	"github.com/charmbracelet/bubbles/viewport"
+
+	"github.com/esdras-schonevald/open-warden/internal/config"
+	"github.com/esdras-schonevald/open-warden/internal/warden"
+)
+
+func testModel(t *testing.T) *Model {
+	t.Helper()
+	ta := textarea.New()
+	ta.SetWidth(80)
+	ta.SetHeight(5)
+	ta.Focus()
+	m := &Model{
+		opts: Options{
+			Cfg:     &config.Config{Model: "qwen-coder-30b"},
+			Version: "0.9.0",
+			Logo:    true,
+			Warden:  warden.Options{Workdir: "/workspace"},
+		},
+		width:        120,
+		height:       40,
+		ready:        true,
+		vp:           viewport.New(88, 25),
+		ta:           ta,
+		assistantIdx: -1,
+		reasoningIdx: -1,
+		toolIdx:      map[string]int{},
+		status:       "idle",
+		showSidebar:  true,
+	}
+	m.resize()
+	return m
+}
+
+func TestViewSplashAndLogo(t *testing.T) {
+	m := testModel(t)
+	view := m.View()
+	if !strings.Contains(view, "open-warden v0.9.0") {
+		t.Fatalf("version missing from splash: %q", view)
+	}
+	if !strings.Contains(view, "█████") {
+		t.Fatalf("logo missing from splash: %q", view)
+	}
+	// The consumption panel appears once a conversation starts.
+	m.messages = append(m.messages, message{role: roleUser, text: "hello"})
+	m.resize()
+	if !strings.Contains(m.View(), "CONSUMPTION") {
+		t.Fatalf("consumption panel missing: %q", m.View())
+	}
+}
+
+func TestEventTextLifecycle(t *testing.T) {
+	m := testModel(t)
+	m.session = &warden.Session{ID: "ses_test"}
+	for _, ev := range []warden.SessionEvent{
+		{Kind: warden.EventTextStart, SessionID: "ses_test"},
+		{Kind: warden.EventTextDelta, SessionID: "ses_test", Text: "hello "},
+		{Kind: warden.EventTextDelta, SessionID: "ses_test", Text: "world"},
+		{Kind: warden.EventTextEnd, SessionID: "ses_test", Text: "hello world"},
+	} {
+		m.handleEvent(ev)
+	}
+	var got string
+	for _, msg := range m.messages {
+		if msg.role == roleAssistant {
+			got = msg.text
+		}
+	}
+	if got != "hello world" {
+		t.Fatalf("assistant text = %q", got)
+	}
+	if !strings.Contains(m.View(), "warden") {
+		t.Fatalf("assistant label missing: %q", m.View())
+	}
+}
+
+func TestEventToolLifecycle(t *testing.T) {
+	m := testModel(t)
+	m.session = &warden.Session{ID: "ses_test"}
+	seq := []warden.SessionEvent{
+		{Kind: warden.EventToolStart, SessionID: "ses_test", ToolID: "t1", ToolName: "shell"},
+		{Kind: warden.EventToolInput, SessionID: "ses_test", ToolID: "t1", ToolInput: `{"command":"go test ./..."}`},
+		{Kind: warden.EventToolCall, SessionID: "ses_test", ToolID: "t1", ToolInput: `{"command":"go test ./..."}`},
+		{Kind: warden.EventToolSuccess, SessionID: "ses_test", ToolID: "t1", Text: "ok\nPASS"},
+		{Kind: warden.EventStepEnded, SessionID: "ses_test"},
+		{Kind: warden.EventUsage, SessionID: "ses_test"},
+		{Kind: warden.EventToolStart, SessionID: "ses_test", ToolID: "t1", ToolName: "shell"},
+		{Kind: warden.EventToolSuccess, SessionID: "ses_test", ToolID: "t1", Text: "ok\nPASS"},
+		{Kind: warden.EventTextStart, SessionID: "ses_test"},
+		{Kind: warden.EventTextDelta, SessionID: "ses_test", Text: "shell done"},
+		{Kind: warden.EventTextEnd, SessionID: "ses_test", Text: "shell done"},
+		{Kind: warden.EventExecutionOK, SessionID: "ses_test"},
+	}
+	for _, ev := range seq {
+		m.handleEvent(ev)
+	}
+	if len(m.messages) != 2 || m.messages[0].role != roleTool || m.messages[1].role != roleAssistant {
+		t.Fatalf("unexpected messages: %+v", m.messages)
+	}
+	if m.messages[0].toolStatus != "ok" || !strings.Contains(m.messages[0].text, "PASS") {
+		t.Fatalf("tool state wrong: %+v", m.messages[0])
+	}
+	view := m.View()
+	if !strings.Contains(view, "⚙ shell") || !strings.Contains(view, "shell done") {
+		t.Fatalf("tool card or text missing: %q", view)
+	}
+}
+
+func TestWrapAndFormat(t *testing.T) {
+	if got := wrapText("hello world", 5); got != "hello\nworld" {
+		t.Fatalf("wrapText = %q", got)
+	}
+	cases := map[int]string{
+		999:     "999",
+		1050:    "1.1k",
+		19440:   "19k",
+		1500000: "1.5M",
+	}
+	for n, want := range cases {
+		if got := formatTokens(n); got != want {
+			t.Fatalf("formatTokens(%d) = %q want %q", n, got, want)
+		}
+	}
+}

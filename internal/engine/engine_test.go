@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -114,5 +115,43 @@ func TestPrepareConfigSubagentModelOnly(t *testing.T) {
 	}
 	if strings.Contains(string(raw), `"prompt"`) {
 		t.Fatalf("subagent prompt must not be user-configurable: %s", raw)
+	}
+}
+
+func TestPrepareConfigDisablesTools(t *testing.T) {
+	env, cleanup, err := PrepareConfig(ConfigOptions{
+		DisableTools: []string{"question", "execute"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	var path string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "OPENCODE_CONFIG=") {
+			path = strings.TrimPrefix(kv, "OPENCODE_CONFIG=")
+		}
+	}
+	if path == "" {
+		t.Fatal("config path missing")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Agent map[string]struct {
+			Tools map[string]bool `json:"tools"`
+		} `json:"agent"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	build, ok := doc.Agent["build"]
+	if !ok || build.Tools["execute"] || build.Tools["question"] {
+		t.Fatalf("build tools not disabled: %s", string(raw))
+	}
+	if _, ok := doc.Agent["explore"]; !ok {
+		t.Fatalf("subagent tools not disabled: %s", string(raw))
 	}
 }

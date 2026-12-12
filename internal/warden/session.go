@@ -1,0 +1,772 @@
+package warden
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/esdras-schonevald/open-warden/internal/config"
+	"github.com/esdras-schonevald/open-warden/internal/engine"
+	"github.com/esdras-schonevald/open-warden/internal/engineserver"
+	"github.com/esdras-schonevald/open-warden/internal/gateway"
+	"github.com/esdras-schonevald/open-warden/internal/limiter"
+	"github.com/esdras-schonevald/open-warden/internal/registry"
+	"github.com/esdras-schonevald/open-warden/internal/report"
+	"github.com/esdras-schonevald/open-warden/internal/usage"
+)
+
+// SessionEventKind classifies a streamed interactive event.
+type SessionEventKind string
+
+const (
+	EventTextStart       SessionEventKind = "text_start"
+	EventTextDelta       SessionEventKind = "text_delta"
+	EventTextEnd         SessionEventKind = "text_end"
+	EventReasoningStart  SessionEventKind = "reasoning_start"
+	EventReasoningDelta  SessionEventKind = "reasoning_delta"
+	EventReasoningEnd    SessionEventKind = "reasoning_end"
+	EventToolStart       SessionEventKind = "tool_start"
+	EventToolInput       SessionEventKind = "tool_input"
+	EventToolCall        SessionEventKind = "tool_call"
+	EventToolSuccess     SessionEventKind = "tool_success"
+	EventToolFailed      SessionEventKind = "tool_failed"
+	EventStepStarted     SessionEventKind = "step_started"
+	EventStepEnded       SessionEventKind = "step_ended"
+	EventUsage           SessionEventKind = "usage"
+	EventExecutionStart  SessionEventKind = "execution_started"
+	EventExecutionOK     SessionEventKind = "execution_succeeded"
+	EventExecutionFailed SessionEventKind = "execution_failed"
+	EventInterrupted     SessionEventKind = "interrupted"
+	EventBudget          SessionEventKind = "budget_exceeded"
+	EventNotice          SessionEventKind = "notice"
+)
+
+// SessionEvent is a UI-facing event from an interactive session. Engine
+// specifics (SSE field names, HTTP) never leave this package.
+type SessionEvent struct {
+	Kind      SessionEventKind
+	SessionID string
+	MessageID string
+	Text      string
+	ToolID    string
+	ToolName  string
+	ToolInput string
+	ToolOK    bool
+	Model     string
+	Cost      float64
+	Tokens    usage.Totals
+	Err       string
+}
+
+// ModelWindow pairs a model alias with its live rate-limit windows.
+type ModelWindow struct {
+	Model string
+	Usage limiter.WindowUsage
+}
+
+// Snapshot is the data the UI needs to render the consumption panel.
+type Snapshot struct {
+	SessionID string
+	Model     string
+	Status    string
+	Turns     int
+	Elapsed   time.Duration
+	Budget    float64
+	Cost      float64
+	Usage     *usage.Report
+	Windows   []ModelWindow
+	Fallbacks []report.FallbackEvent
+	RateWaits int
+}
+
+// Session is a long-lived interactive engine session. It is additive: the
+// one-shot Runner.Run path is untouched.
+type Session struct {
+	Runner  *Runner
+	Options Options
+	Cfg     *config.Config
+
+	ID      string
+	Started time.Time
+
+	server    *engineserver.Server
+	cleanup   func()
+	chain     []string
+	ephemeral bool
+
+	ctx      context.Context
+	cancel   context.CancelFunc
+	events   chan SessionEvent
+	evCancel context.CancelFunc
+
+	mu         sync.Mutex
+	model      string
+	status     string
+	turns      int
+	budget     float64
+	spent      float64
+	usage      *usage.Report
+	fallbacks  []report.FallbackEvent
+	rateWaits  int
+	lastPrompt string
+	lastInput  string
+	lastMsgID  string
+	attempt    int
+	closed     bool
+	wg         sync.WaitGroup
+}
+
+// StartSession starts a private engine server and creates a session.
+func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, error) {
+	if r.GatewayURL == "" {
+		return nil, errors.New("interactive session requires the request gateway")
+	}
+	spec, _ := r.Cfg.Agent(opts.Agent)
+	chain := r.chain(opts, spec)
+	if len(chain) == 0 {
+		return nil, errors.New("no model configured")
+	}
+	for _, m := range chain {
+		if r.Custom != nil && strings.HasPrefix(m, "custom/") {
+			continue
+		}
+		if _, ok := registry.ProviderForRef(m); !ok {
+			return nil, fmt.Errorf("unsupported provider in model %q; run `open-warden models` to list supported models", m)
+		}
+	}
+	primary := chain[0]
+	if m, _, _, err := r.admission(chain, r.estimateTokens("")); err == nil && m != "" {
+		primary = m
+	}
+	workdir := firstNonEmpty(opts.Workdir, spec.Workdir, ".")
+	env, cleanup, err := r.prepareEngineConfig(primary)
+	if err != nil {
+		return nil, err
+	}
+	if r.Custom != nil {
+		env = append(env, "WARDEN_CUSTOM_API_KEY="+r.Custom.APIKey)
+	} else if name, value := r.apiKeyEnv(primary); name != "" {
+		env = append(env, name+"="+value)
+	}
+	sctx, cancel := context.WithCancel(parent)
+	srv, err := engineserver.Start(sctx, engineserver.Options{
+		Binary:  r.Cfg.EngineBin,
+		Workdir: workdir,
+		Env:     env,
+	})
+	if err != nil {
+		cleanup()
+		cancel()
+		return nil, err
+	}
+	id, err := srv.CreateSession(sctx, "open-warden")
+	if err != nil {
+		_ = srv.Close()
+		cleanup()
+		cancel()
+		return nil, err
+	}
+	pid, mid := modelParts(registry.EngineRef(primary))
+	if err := srv.SetModel(sctx, id, pid, mid); err != nil {
+		_ = srv.DeleteSession(sctx, id)
+		_ = srv.Close()
+		cleanup()
+		cancel()
+		return nil, err
+	}
+	budget := opts.Budget
+	if budget <= 0 {
+		budget = r.Cfg.Budget
+	}
+	s := &Session{
+		Runner:    r,
+		Options:   opts,
+		Cfg:       r.Cfg,
+		ID:        id,
+		Started:   time.Now(),
+		server:    srv,
+		cleanup:   cleanup,
+		chain:     chain,
+		ephemeral: !opts.KeepSession,
+		ctx:       sctx,
+		cancel:    cancel,
+		events:    make(chan SessionEvent, 256),
+		model:     primary,
+		status:    "idle",
+		budget:    budget,
+	}
+	evCtx, evCancel := context.WithCancel(sctx)
+	s.evCancel = evCancel
+	stream, errc := srv.Events(evCtx)
+	s.wg.Add(2)
+	go func() {
+		defer s.wg.Done()
+		s.consume(stream, errc)
+	}()
+	go func() {
+		defer s.wg.Done()
+		s.watchBudget(sctx)
+	}()
+	return s, nil
+}
+
+// prepareEngineConfig builds the scoped engine config (gateway overrides,
+// subagent policy, economy and disabled tools).
+func (r *Runner) prepareEngineConfig(primary string) ([]string, func(), error) {
+	pol := engine.SubagentPolicy{}
+	if r.subagentEnabled() {
+		sub := r.subagentModel(primary)
+		if sub != "" {
+			pol = engine.SubagentPolicy{Enabled: true, Model: registry.EngineRef(sub)}
+		}
+	}
+	return engine.PrepareConfig(engine.ConfigOptions{
+		Subagents:    pol,
+		Providers:    r.providerOverrides(),
+		Economy:      &r.Cfg.Economy,
+		DisableTools: r.Cfg.Economy.DisableTools,
+	})
+}
+
+// Events returns the UI event stream.
+func (s *Session) Events() <-chan SessionEvent { return s.events }
+
+// Send admits a model, selects it on the engine session and submits a prompt.
+// The first prompt includes the global/agent policy, exactly like a one-shot
+// run; later prompts are the user's text only.
+func (s *Session) Send(ctx context.Context, text string) error {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return errors.New("session is closed")
+	}
+	if s.status == "streaming" {
+		s.mu.Unlock()
+		return errors.New("a turn is already running")
+	}
+	first := s.lastPrompt == ""
+	s.mu.Unlock()
+
+	prompt := text
+	if first {
+		composed, err := s.Runner.composePrompt(s.Options.Agent, text)
+		if err != nil {
+			return err
+		}
+		prompt = composed
+	}
+	est := s.Runner.estimateTokens(prompt)
+	model, idx, wait, err := s.Runner.admission(s.chain, est)
+	if err != nil {
+		return err
+	}
+	if wait > 0 {
+		return fmt.Errorf("all models are rate-limited; the nearest window opens in %s", wait.Round(time.Second))
+	}
+	s.mu.Lock()
+	current := s.model
+	s.mu.Unlock()
+	if idx > 0 {
+		s.addFallback(current, model, string(engine.ErrRateLimit), "main")
+		s.rateWaits++
+	}
+	if model != current {
+		pid, mid := modelParts(registry.EngineRef(model))
+		if err := s.server.SetModel(ctx, s.ID, pid, mid); err != nil {
+			return fmt.Errorf("select model: %w", err)
+		}
+		s.setModel(model)
+	}
+	if !s.Runner.routed(model) {
+		s.Runner.Lim.Consume(registry.LimiterKey(model), est)
+	}
+	msgID := engine.NewMessageID()
+	s.mu.Lock()
+	s.status = "streaming"
+	s.mu.Unlock()
+	if err := s.server.Prompt(ctx, s.ID, prompt, msgID); err != nil {
+		s.setStatus("error")
+		return err
+	}
+	s.mu.Lock()
+	s.lastPrompt = prompt
+	s.lastInput = text
+	s.lastMsgID = msgID
+	s.attempt = 0
+	s.turns++
+	s.mu.Unlock()
+	return nil
+}
+
+// Retry resends the last prompt on the next model in the chain. It reuses the
+// original message id so the engine can deduplicate the admission.
+func (s *Session) Retry(ctx context.Context) error {
+	s.mu.Lock()
+	if s.lastPrompt == "" {
+		s.mu.Unlock()
+		return errors.New("nothing to retry")
+	}
+	if s.status == "streaming" {
+		s.mu.Unlock()
+		return errors.New("a turn is already running")
+	}
+	current := s.model
+	s.attempt++
+	attempt := s.attempt
+	prompt, msgID := s.lastPrompt, s.lastMsgID
+	s.mu.Unlock()
+
+	next := s.nextModel(current)
+	if next == "" || next == current {
+		return errors.New("no other model available for retry")
+	}
+	if attempt > len(s.chain) {
+		return errors.New("retry limit reached")
+	}
+	pid, mid := modelParts(registry.EngineRef(next))
+	if err := s.server.SetModel(ctx, s.ID, pid, mid); err != nil {
+		return err
+	}
+	s.setModel(next)
+	s.addFallback(current, next, string(engine.ErrUnavailable), "main")
+	s.mu.Lock()
+	s.status = "streaming"
+	s.mu.Unlock()
+	if err := s.server.Prompt(ctx, s.ID, prompt, msgID); err != nil {
+		s.setStatus("error")
+		return err
+	}
+	return nil
+}
+
+func (s *Session) nextModel(current string) string {
+	for i, m := range s.chain {
+		if m == current {
+			return s.chain[(i+1)%len(s.chain)]
+		}
+	}
+	return ""
+}
+
+// Interrupt stops the current execution.
+func (s *Session) Interrupt(ctx context.Context) error {
+	if err := s.server.Interrupt(ctx, s.ID); err != nil {
+		return err
+	}
+	s.setStatus("interrupted")
+	return nil
+}
+
+// SetModel switches the session to a public model alias or reference.
+func (s *Session) SetModel(ctx context.Context, name string) error {
+	m, ok := registry.Resolve(name)
+	if !ok {
+		return fmt.Errorf("unknown model %q", name)
+	}
+	ref := m.Ref()
+	pid, mid := modelParts(ref)
+	if err := s.server.SetModel(ctx, s.ID, pid, mid); err != nil {
+		return err
+	}
+	s.setModel(ref)
+	s.emit(SessionEvent{Kind: EventNotice, Text: "model set to " + m.Alias})
+	return nil
+}
+
+// SetBudget updates the session budget in USD (0 disables the ceiling).
+func (s *Session) SetBudget(usd float64) {
+	s.mu.Lock()
+	s.budget = usd
+	s.mu.Unlock()
+}
+
+// Snapshot returns a consistent view for the UI.
+func (s *Session) Snapshot() Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := Snapshot{
+		SessionID: s.ID,
+		Model:     registry.PublicName(s.model),
+		Status:    s.status,
+		Turns:     s.turns,
+		Elapsed:   time.Since(s.Started),
+		Budget:    s.budget,
+		Cost:      s.spent,
+		Usage:     s.usage,
+		Fallbacks: append([]report.FallbackEvent(nil), s.fallbacks...),
+		RateWaits: s.rateWaits,
+	}
+	for _, m := range s.chain {
+		out.Windows = append(out.Windows, ModelWindow{
+			Model: registry.PublicName(m),
+			Usage: s.Runner.Lim.Usage(registry.LimiterKey(m), s.Runner.Cfg.Run.OutputHeadroom),
+		})
+	}
+	return out
+}
+
+// GatewayStats returns the proxy enforcement counters for the UI.
+func (s *Session) GatewayStats(gw *gateway.Server) gateway.Stats {
+	if gw == nil {
+		return gateway.Stats{}
+	}
+	return gw.Stats()
+}
+
+// Close interrupts the turn, removes the ephemeral session and stops the
+// engine server.
+func (s *Session) Close() error {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	s.closed = true
+	id := s.ID
+	s.mu.Unlock()
+
+	if s.evCancel != nil {
+		s.evCancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = s.server.Interrupt(ctx, id)
+	if s.ephemeral && id != "" {
+		_ = s.server.DeleteSession(ctx, id)
+	}
+	s.cancel()
+	err := s.server.Close()
+	s.wg.Wait()
+	if s.cleanup != nil {
+		s.cleanup()
+	}
+	return err
+}
+
+func (s *Session) setModel(ref string) {
+	s.mu.Lock()
+	s.model = ref
+	s.mu.Unlock()
+}
+
+func (s *Session) setStatus(status string) {
+	s.mu.Lock()
+	s.status = status
+	s.mu.Unlock()
+}
+
+func (s *Session) addFallback(from, to, reason, scope string) {
+	s.mu.Lock()
+	s.fallbacks = append(s.fallbacks, report.FallbackEvent{
+		At: time.Now(), From: registry.PublicName(from), To: registry.PublicName(to),
+		Reason: reason, Scope: scope,
+	})
+	s.mu.Unlock()
+	s.emit(SessionEvent{Kind: EventNotice, Text: fmt.Sprintf("[fallback] %s → %s (%s)", registry.PublicName(from), registry.PublicName(to), reason)})
+}
+
+func (s *Session) emit(ev SessionEvent) {
+	if ev.SessionID == "" {
+		ev.SessionID = s.ID
+	}
+	select {
+	case s.events <- ev:
+	case <-s.ctx.Done():
+	}
+}
+
+func (s *Session) consume(stream <-chan engineserver.Event, errc <-chan error) {
+	for ev := range stream {
+		s.handle(ev)
+	}
+	select {
+	case err := <-errc:
+		if err != nil && s.ctx.Err() == nil {
+			s.emit(SessionEvent{Kind: EventNotice, Text: "engine event stream: " + engine.Sanitize(err.Error())})
+		}
+	default:
+	}
+}
+
+func (s *Session) handle(ev engineserver.Event) {
+	var base struct {
+		SessionID string `json:"sessionID"`
+	}
+	_ = json.Unmarshal(ev.Data, &base)
+	if base.SessionID != "" && base.SessionID != s.ID && ev.Type != "permission.asked" {
+		// Subagent activity is reflected in the usage poll; keep the main
+		// transcript focused. Permission requests must still be answered for
+		// subagent sessions, otherwise they block.
+		return
+	}
+	switch ev.Type {
+	case "session.text.started":
+		s.emit(SessionEvent{Kind: EventTextStart})
+	case "session.text.delta":
+		var d struct {
+			Delta string `json:"delta"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		s.emit(SessionEvent{Kind: EventTextDelta, Text: d.Delta})
+	case "session.text.ended":
+		var d struct {
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		s.emit(SessionEvent{Kind: EventTextEnd, Text: d.Text})
+	case "session.reasoning.started":
+		s.emit(SessionEvent{Kind: EventReasoningStart})
+	case "session.reasoning.delta":
+		var d struct {
+			Delta string `json:"delta"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		s.emit(SessionEvent{Kind: EventReasoningDelta, Text: d.Delta})
+	case "session.reasoning.ended":
+		var d struct {
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		s.emit(SessionEvent{Kind: EventReasoningEnd, Text: d.Text})
+	case "session.tool.input.started":
+		var d struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		s.emit(SessionEvent{Kind: EventToolStart, ToolID: d.ID, ToolName: d.Name})
+	case "session.tool.input.ended":
+		var d struct {
+			ID   string `json:"id"`
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		s.emit(SessionEvent{Kind: EventToolInput, ToolID: d.ID, ToolInput: d.Text})
+	case "session.tool.called":
+		var d struct {
+			ID    string          `json:"id"`
+			Input json.RawMessage `json:"input"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		s.emit(SessionEvent{Kind: EventToolCall, ToolID: d.ID, ToolInput: compactJSON(d.Input)})
+	case "session.tool.success":
+		var d struct {
+			ID      string `json:"id"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		var b strings.Builder
+		for _, c := range d.Content {
+			if c.Type == "text" {
+				b.WriteString(c.Text)
+			}
+		}
+		s.emit(SessionEvent{Kind: EventToolSuccess, ToolID: d.ID, Text: b.String(), ToolOK: true})
+	case "session.tool.failed":
+		var d struct {
+			ID    string          `json:"id"`
+			Error json.RawMessage `json:"error"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		s.emit(SessionEvent{Kind: EventToolFailed, ToolID: d.ID, Text: compactJSON(d.Error)})
+	case "session.step.started":
+		var d struct {
+			Model struct {
+				ProviderID string `json:"providerID"`
+				ID         string `json:"id"`
+			} `json:"model"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		if d.Model.ProviderID != "" && d.Model.ID != "" {
+			s.setModel(d.Model.ProviderID + "/" + d.Model.ID)
+		}
+		s.emit(SessionEvent{Kind: EventStepStarted, Model: registry.PublicName(s.currentModel())})
+	case "session.step.ended":
+		var d struct {
+			Cost   float64 `json:"cost"`
+			Tokens struct {
+				Input     int `json:"input"`
+				Output    int `json:"output"`
+				Reasoning int `json:"reasoning"`
+				Cache     struct {
+					Read  int `json:"read"`
+					Write int `json:"write"`
+				} `json:"cache"`
+			} `json:"tokens"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		s.emit(SessionEvent{Kind: EventStepEnded, Cost: d.Cost, Tokens: usage.Totals{
+			Input: d.Tokens.Input, Output: d.Tokens.Output, Reasoning: d.Tokens.Reasoning,
+			CacheRead: d.Tokens.Cache.Read, CacheWrite: d.Tokens.Cache.Write,
+		}})
+	case "session.usage.updated":
+		var d struct {
+			Cost   float64 `json:"cost"`
+			Tokens struct {
+				Input     int `json:"input"`
+				Output    int `json:"output"`
+				Reasoning int `json:"reasoning"`
+				Cache     struct {
+					Read  int `json:"read"`
+					Write int `json:"write"`
+				} `json:"cache"`
+			} `json:"tokens"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		s.mu.Lock()
+		if d.Cost > s.spent {
+			s.spent = d.Cost
+		}
+		s.mu.Unlock()
+		s.emit(SessionEvent{Kind: EventUsage, Cost: d.Cost, Tokens: usage.Totals{
+			Input: d.Tokens.Input, Output: d.Tokens.Output, Reasoning: d.Tokens.Reasoning,
+			CacheRead: d.Tokens.Cache.Read, CacheWrite: d.Tokens.Cache.Write,
+		}})
+	case "session.execution.started":
+		s.setStatus("streaming")
+		s.emit(SessionEvent{Kind: EventExecutionStart})
+	case "session.execution.succeeded":
+		s.setStatus("idle")
+		s.emit(SessionEvent{Kind: EventExecutionOK})
+	case "session.execution.interrupted":
+		s.setStatus("interrupted")
+		s.emit(SessionEvent{Kind: EventInterrupted})
+	case "session.execution.failed":
+		var d struct {
+			Error struct {
+				Type    string `json:"type"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		msg := strings.TrimSpace(d.Error.Message)
+		if msg == "" {
+			msg = "engine execution failed"
+		}
+		s.setStatus("error")
+		s.emit(SessionEvent{Kind: EventExecutionFailed, Err: engine.Sanitize(msg), Text: d.Error.Type})
+	case "session.idle":
+		s.setStatus("idle")
+		s.emit(SessionEvent{Kind: EventExecutionOK})
+	case "permission.asked":
+		var d struct {
+			ID        string   `json:"id"`
+			SessionID string   `json:"sessionID"`
+			Action    string   `json:"action"`
+			Resources []string `json:"resources"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		sid := d.SessionID
+		if sid == "" {
+			sid = s.ID
+		}
+		if s.Cfg.Run.Auto() {
+			reqID := d.ID
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := s.server.ReplyPermission(ctx, sid, reqID, "always"); err != nil {
+					s.emit(SessionEvent{Kind: EventNotice, Text: "auto-approve failed: " + engine.Sanitize(err.Error())})
+				}
+			}()
+			s.emit(SessionEvent{Kind: EventNotice, Text: "auto-approved " + d.Action})
+		} else {
+			s.emit(SessionEvent{Kind: EventNotice, Text: "permission requested: " + d.Action})
+		}
+	case "session.compaction.started", "session.compaction.ended":
+		s.emit(SessionEvent{Kind: EventNotice, Text: "context compaction " + strings.TrimPrefix(ev.Type, "session.compaction.")})
+	}
+}
+
+func (s *Session) currentModel() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.model
+}
+
+func modelParts(ref string) (providerID, modelID string) {
+	if i := strings.Index(ref, "/"); i > 0 {
+		return ref[:i], ref[i+1:]
+	}
+	return ref, ref
+}
+
+func compactJSON(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var b bytes.Buffer
+	if json.Compact(&b, raw) == nil {
+		return b.String()
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+// watchBudget polls the session tree, keeps the usage snapshot fresh and
+// interrupts at the budget ceiling.
+func (s *Session) watchBudget(ctx context.Context) {
+	interval := s.Cfg.Run.PollInterval
+	if interval <= 0 {
+		interval = time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			rep := s.collect()
+			if rep == nil {
+				continue
+			}
+			s.mu.Lock()
+			s.usage = rep
+			if rep.Total.Cost > s.spent {
+				s.spent = rep.Total.Cost
+			}
+			over := s.budget > 0 && s.spent >= s.budget
+			s.mu.Unlock()
+			if over {
+				ictx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				_ = s.server.Interrupt(ictx, s.ID)
+				cancel()
+				s.setStatus("budget_exceeded")
+				s.emit(SessionEvent{Kind: EventBudget,
+					Text: fmt.Sprintf("budget of $%.2f reached", s.budget), Cost: s.spent})
+				return
+			}
+		}
+	}
+}
+
+func (s *Session) collect() *usage.Report {
+	rep := s.Runner.collectAll([]string{s.ID}, s.Started)
+	if rep == nil {
+		return nil
+	}
+	return rep
+}
+
+// RefreshUsage forces a usage poll (used by the UI snapshot tick).
+func (s *Session) RefreshUsage() *usage.Report {
+	rep := s.collect()
+	if rep == nil {
+		return nil
+	}
+	s.mu.Lock()
+	s.usage = rep
+	if rep.Total.Cost > s.spent {
+		s.spent = rep.Total.Cost
+	}
+	s.mu.Unlock()
+	return rep
+}

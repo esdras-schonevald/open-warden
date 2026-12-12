@@ -116,11 +116,20 @@ func Sanitize(s string) string {
 
 // NewSessionID returns a fresh unique session identifier.
 func NewSessionID() string {
+	return newID("ses")
+}
+
+// NewMessageID returns a fresh unique message identifier.
+func NewMessageID() string {
+	return newID("msg")
+}
+
+func newID(prefix string) string {
 	buf := make([]byte, 16)
 	if _, err := readRandom(buf); err != nil {
-		return fmt.Sprintf("ses_%d", time.Now().UnixNano())
+		return fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
 	}
-	return fmt.Sprintf("ses_%x", buf)
+	return fmt.Sprintf("%s_%x", prefix, buf)
 }
 
 func readRandom(b []byte) (int, error) {
@@ -151,6 +160,10 @@ type ConfigOptions struct {
 	Subagents SubagentPolicy
 	Providers map[string]ProviderOverride
 	Economy   *config.Economy
+	// DisableTools removes tools from the main and subagent agents. Removing a
+	// tool also removes its schema and, for Code Mode, its catalog from the
+	// system prompt, which is a direct token saving on every request.
+	DisableTools []string
 }
 
 // PrepareConfig writes a scoped engine config (subagent policy and provider
@@ -160,14 +173,33 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 	cfg := map[string]any{}
 
 	pol := opts.Subagents
+	type agentDef struct {
+		Model string          `json:"model,omitempty"`
+		Tools map[string]bool `json:"tools,omitempty"`
+	}
+	agents := map[string]agentDef{}
 	if pol.Enabled && pol.Model != "" {
-		type agentDef struct {
-			Model string `json:"model,omitempty"`
-		}
-		agents := map[string]agentDef{}
 		for _, name := range agentNames {
 			agents[name] = agentDef{Model: pol.Model}
 		}
+	}
+	if len(opts.DisableTools) > 0 {
+		tools := make(map[string]bool, len(opts.DisableTools))
+		for _, name := range opts.DisableTools {
+			if name != "" {
+				tools[name] = false
+			}
+		}
+		// The primary agent is "build" in the engine. Adding only its tools
+		// keeps every other setting at the engine default.
+		agents["build"] = agentDef{Tools: tools}
+		for _, name := range agentNames {
+			def := agents[name]
+			def.Tools = tools
+			agents[name] = def
+		}
+	}
+	if len(agents) > 0 {
 		cfg["agent"] = agents
 	}
 
@@ -389,12 +421,31 @@ func buildArgs(opts Options) []string {
 	return args
 }
 
+// EnvWith overrides keys from base with extra entries, removing duplicates so
+// the child process sees exactly one value per key.
+func EnvWith(base, extra []string) []string {
+	keys := map[string]bool{}
+	for _, e := range extra {
+		if i := strings.IndexByte(e, '='); i > 0 {
+			keys[e[:i]] = true
+		}
+	}
+	out := make([]string, 0, len(base)+len(extra))
+	for _, e := range base {
+		i := strings.IndexByte(e, '=')
+		if i > 0 && keys[e[:i]] {
+			continue
+		}
+		out = append(out, e)
+	}
+	return append(out, extra...)
+}
+
 func envFor(opts Options) []string {
-	env := os.Environ()
-	env = append(env, opts.ExtraEnv...)
+	extra := append([]string{}, opts.ExtraEnv...)
 	// silence engine logs so stderr carries only actionable errors
-	env = append(env, "OPENCODE_LOG_LEVEL=error")
-	return env
+	extra = append(extra, "OPENCODE_LOG_LEVEL=error")
+	return EnvWith(os.Environ(), extra)
 }
 
 // The redirectWriter funnels stderr into a buffered sink.

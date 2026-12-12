@@ -18,16 +18,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mattn/go-isatty"
+
 	"github.com/esdras-schonevald/open-warden/internal/config"
 	"github.com/esdras-schonevald/open-warden/internal/gateway"
 	"github.com/esdras-schonevald/open-warden/internal/registry"
 	"github.com/esdras-schonevald/open-warden/internal/report"
 	"github.com/esdras-schonevald/open-warden/internal/state"
+	"github.com/esdras-schonevald/open-warden/internal/ui"
 	"github.com/esdras-schonevald/open-warden/internal/usage"
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
-var version = "0.7.0"
+var version = "0.9.0"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -35,6 +38,9 @@ func main() {
 
 func run(args []string) int {
 	if len(args) == 0 {
+		if isInteractive() {
+			return cmdTUI(nil)
+		}
 		usageText()
 		return 2
 	}
@@ -45,6 +51,8 @@ func run(args []string) int {
 		code = cmdRun(rest, false)
 	case "agents":
 		code = cmdRun(rest, true)
+	case "tui", "interactive":
+		code = cmdTUI(rest)
 	case "report":
 		code = cmdReport(rest)
 	case "validate":
@@ -71,6 +79,8 @@ func usageText() {
 	fmt.Print(`open-warden — guarded agent execution
 
 Usage:
+  open-warden                       Open the interactive interface (TTY)
+  open-warden tui                   Open the interactive interface
   open-warden run [prompt...]       Run one agent (proactive limits + fallback)
   open-warden agents [task...]      Run every configured agent in parallel
   open-warden models [--all]        List available models (alias, context, price)
@@ -81,7 +91,11 @@ Usage:
   open-warden help [command]        Show help
   open-warden version
 
-Common flags for run/agents:
+Interactive flags:
+  --keep-session             keep the engine session after exit (default: delete)
+  --no-logo                  hide the ASCII logo
+
+Common flags for run/agents/tui:
   -c, --config <file>        configuration file (default: ./warden.yaml)
       --agent <name>         agent profile to use
   -m, --model <model>        override primary model
@@ -220,6 +234,7 @@ func cmdRun(args []string, multi bool) int {
 	}
 	if rf.noEconomy {
 		cfg.Economy.Mode = "off"
+		cfg.Economy.DisableTools = nil
 	} else if rf.economy != "" {
 		switch rf.economy {
 		case "off", "balanced", "aggressive", "relaxed", "generous":
@@ -280,32 +295,11 @@ func cmdRun(args []string, multi bool) int {
 		}
 	}
 
-	providers := map[string]registry.Provider{}
-	for _, p := range registry.Providers() {
-		if p.Protocol == registry.Free || p.Upstream == "" {
-			continue
-		}
-		providers[p.ID] = p
-	}
-	if runner.Custom != nil {
-		providers["custom"] = registry.Provider{
-			ID: "custom", Name: "Custom", Upstream: runner.Custom.BaseURL,
-			Env: []string{"WARDEN_CUSTOM_API_KEY"}, Protocol: registry.OpenAI,
-		}
-	}
-	gw, err := gateway.New(providers, runner.Lim, gateway.Options{
-		MaxWait:       20 * time.Second,
-		Headroom:      cfg.Run.OutputHeadroom,
-		MaxOutput:     cfg.Economy.OutputCap(),
-		MaxInput:      cfg.Economy.MaxInputTokens,
-		ContextWindow: int(cfg.ContextWindow),
-	})
+	gw, err := setupGateway(cfg, runner)
 	if err != nil {
 		return fail(err)
 	}
 	defer gw.Close()
-	runner.GatewayURL = gw.URL
-	runner.GatewayToken = gw.Token
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -353,6 +347,192 @@ func cmdRun(args []string, multi bool) int {
 	}
 	if err != nil {
 		return 1
+	}
+	return 0
+}
+
+func setupGateway(cfg *config.Config, runner *warden.Runner) (*gateway.Server, error) {
+	providers := map[string]registry.Provider{}
+	for _, p := range registry.Providers() {
+		if p.Protocol == registry.Free || p.Upstream == "" {
+			continue
+		}
+		providers[p.ID] = p
+	}
+	if runner.Custom != nil {
+		providers["custom"] = registry.Provider{
+			ID: "custom", Name: "Custom", Upstream: runner.Custom.BaseURL,
+			Env: []string{"WARDEN_CUSTOM_API_KEY"}, Protocol: registry.OpenAI,
+		}
+	}
+	gw, err := gateway.New(providers, runner.Lim, gateway.Options{
+		MaxWait:       20 * time.Second,
+		Headroom:      cfg.Run.OutputHeadroom,
+		MaxOutput:     cfg.Economy.OutputCap(),
+		MaxInput:      cfg.Economy.MaxInputTokens,
+		ContextWindow: int(cfg.ContextWindow),
+	})
+	if err != nil {
+		return nil, err
+	}
+	runner.GatewayURL = gw.URL
+	runner.GatewayToken = gw.Token
+	return gw, nil
+}
+
+// applyOverrides applies the shared run/tui flags to a loaded config.
+func applyOverrides(cfg *config.Config, rf *runFlags) error {
+	if rf.fallback != "" {
+		cfg.Fallbacks = append([]string{rf.fallback}, cfg.Fallbacks...)
+	}
+	if rf.timeout > 0 {
+		cfg.Run.Timeout = rf.timeout
+	}
+	if rf.subModel != "" {
+		cfg.Subagents.Model = rf.subModel
+	}
+	if rf.subFallback != "" {
+		cfg.Subagents.FallbackModel = rf.subFallback
+	}
+	if rf.noEconomy && rf.economy != "" {
+		return fmt.Errorf("use either --economy or --no-economy")
+	}
+	if rf.noEconomy {
+		cfg.Economy.Mode = "off"
+		cfg.Economy.DisableTools = nil
+	} else if rf.economy != "" {
+		switch rf.economy {
+		case "off", "balanced", "aggressive", "relaxed", "generous":
+		default:
+			return fmt.Errorf("invalid --economy mode %q (use off, balanced, aggressive, relaxed or generous)", rf.economy)
+		}
+		cfg.Economy = config.Economy{Mode: rf.economy}
+		cfg.Economy.Defaults()
+	}
+	if rf.contextWindow > 0 {
+		cfg.ContextWindow = rf.contextWindow
+	}
+	return nil
+}
+
+func isInteractive() bool {
+	return isatty.IsTerminal(os.Stdin.Fd()) && isatty.IsTerminal(os.Stdout.Fd())
+}
+
+func cmdTUI(args []string) int {
+	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fs.Usage = usageText
+	rf := parseRunFlags(fs)
+	var keepSession, noLogo bool
+	fs.BoolVar(&keepSession, "keep-session", false, "keep the engine session after exit")
+	fs.BoolVar(&noLogo, "no-logo", false, "hide the ASCII logo")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(fs.Args()) > 0 {
+		return fail(fmt.Errorf("interactive mode takes no prompt argument; type it in the interface"))
+	}
+	if rf.jsonOut || rf.quiet || rf.promptFile != "" || rf.reportFile != "" {
+		return fail(fmt.Errorf("--json, --quiet, --prompt-file and --report-file are not available in interactive mode"))
+	}
+	if rf.timeout > 0 {
+		return fail(fmt.Errorf("--timeout is not available in interactive mode yet"))
+	}
+	if !isInteractive() {
+		return fail(fmt.Errorf("interactive mode requires a terminal (stdin and stdout must be a TTY)"))
+	}
+	if rf.baseURL != "" {
+		if u, err := url.Parse(rf.baseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fail(fmt.Errorf("invalid --base-url: %s", rf.baseURL))
+		}
+	}
+	cfg, err := loadConfig(rf.config, rf.model, rf.budget)
+	if err != nil {
+		return fail(err)
+	}
+	if rf.baseURL != "" && !cfg.HasModel() {
+		return fail(fmt.Errorf("--base-url requires -m <model> or a configured model"))
+	}
+	if err := applyOverrides(cfg, rf); err != nil {
+		return fail(err)
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name != "max-output" {
+			return
+		}
+		value := int(rf.maxOutput)
+		cfg.Economy.MaxOutputTokens = &value
+	})
+	if !cfg.HasModel() {
+		return fail(fmt.Errorf("no model selected: pass -m <alias> or configure model"))
+	}
+	if err := validateContextWindow(cfg); err != nil {
+		return fail(err)
+	}
+	applySecretFiles()
+	apiKey, err := resolveAPIKey(rf)
+	if err != nil {
+		return fail(err)
+	}
+	runner, err := warden.New(cfg)
+	if err != nil {
+		return fail(err)
+	}
+	if rf.baseURL != "" {
+		model := rf.model
+		if model == "" {
+			model = cfg.Model
+		}
+		if m, ok := registry.Resolve(model); ok {
+			model = m.EngineModel
+		} else if i := strings.Index(model, "/"); i > 0 {
+			if _, known := registry.GetProvider(model[:i]); known {
+				model = model[i+1:]
+			}
+		}
+		runner.Custom = &warden.CustomRun{BaseURL: rf.baseURL, Model: model, APIKey: apiKey}
+	} else if apiKey != "" {
+		runner.APIKey = apiKey
+		selected := rf.model
+		if selected == "" {
+			selected = cfg.Model
+		}
+		if m, ok := registry.Resolve(selected); ok {
+			runner.APIKeyProvider = m.Provider
+		} else if i := strings.Index(selected, "/"); i > 0 {
+			runner.APIKeyProvider = selected[:i]
+		}
+	}
+	gw, err := setupGateway(cfg, runner)
+	if err != nil {
+		return fail(err)
+	}
+	defer gw.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	opts := ui.Options{
+		Runner:  runner,
+		Cfg:     cfg,
+		Gateway: gw,
+		Version: version,
+		Logo:    !noLogo,
+		Context: ctx,
+		Warden: warden.Options{
+			Agent:       rf.agent,
+			Model:       rf.model,
+			Fallback:    rf.fallback,
+			Budget:      rf.budget,
+			Workdir:     rf.workdir,
+			KeepSession: keepSession,
+		},
+	}
+	if err := ui.Run(ctx, opts); err != nil {
+		return fail(err)
 	}
 	return 0
 }
