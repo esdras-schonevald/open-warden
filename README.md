@@ -281,6 +281,11 @@ gateway and added to the run/session cost and budget. The report includes
 panel. Without `--image-model` (or `image_model` in the config), the image tool
 stays disabled.
 
+The engine's image tool runs as a **background job**. In the TUI the cost
+appears when the job completes; a one-shot `run` may exit before a late job, in
+which case that image cost is not in the final report. The gateway counters
+remain authoritative.
+
 ### One-off endpoint without config
 
 ```bash

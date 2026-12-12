@@ -154,6 +154,9 @@ Last updated: 2026-12-12 (0.11.1 image generation).
   it is off by default. The TUI shows the image count and cost but does not
   render images inline. The SiliconFlow image endpoint is not exercised by the
   hermetic integration tests (the gateway accounting is covered separately).
+  The engine image tool is a background job: a one-shot run can exit before a
+  late job, so its cost may miss the final report (the gateway counters remain
+  authoritative).
 - Playwright is not bundled; only an optional MCP connection is planned.
 
 ## Next
