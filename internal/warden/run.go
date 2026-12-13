@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/esdras-schonevald/open-warden/internal/balance"
 	"github.com/esdras-schonevald/open-warden/internal/config"
 	"github.com/esdras-schonevald/open-warden/internal/engine"
 	"github.com/esdras-schonevald/open-warden/internal/gateway"
@@ -20,6 +21,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/policy"
 	"github.com/esdras-schonevald/open-warden/internal/registry"
 	"github.com/esdras-schonevald/open-warden/internal/report"
+	"github.com/esdras-schonevald/open-warden/internal/skills"
 	"github.com/esdras-schonevald/open-warden/internal/state"
 	"github.com/esdras-schonevald/open-warden/internal/usage"
 )
@@ -258,6 +260,10 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*report.Run, error) {
 		}
 	}
 	workdir := firstNonEmpty(opts.Workdir, spec.Workdir, ".")
+	skillPaths, err := r.skillPaths(workdir)
+	if err != nil {
+		return nil, fmt.Errorf("skills: %w", err)
+	}
 	budget := opts.Budget
 	if budget <= 0 {
 		budget = r.Cfg.Budget
@@ -352,6 +358,7 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*report.Run, error) {
 			ImageModel:   r.engineImageModel(),
 			CodeMode:     r.Cfg.Economy.CodeMode,
 			MCP:          r.mcpServers(),
+			Skills:       skillPaths,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("prepare engine config: %w", err)
@@ -774,6 +781,38 @@ func expandEnv(s string) string {
 		name := strings.TrimSuffix(strings.TrimPrefix(match, "${"), "}")
 		return os.Getenv(name)
 	})
+}
+
+// Balance returns the remaining provider credit for a model, when the
+// provider exposes a balance endpoint. It never uses another provider's key.
+func (r *Runner) Balance(ctx context.Context, model string) (balance.Snapshot, error) {
+	if r.Custom != nil {
+		return balance.Snapshot{}, balance.ErrUnsupported
+	}
+	m, ok := registry.Resolve(model)
+	if !ok {
+		return balance.Snapshot{}, fmt.Errorf("unknown model %q", model)
+	}
+	p, ok := registry.GetProvider(m.Provider)
+	if !ok {
+		return balance.Snapshot{}, fmt.Errorf("unknown provider %q", m.Provider)
+	}
+	key := ""
+	if r.APIKey != "" && r.APIKeyProvider == p.ID {
+		key = r.APIKey
+	} else if len(p.Env) > 0 {
+		key = os.Getenv(p.Env[0])
+	}
+	if key == "" {
+		return balance.Snapshot{}, fmt.Errorf("%s: missing API key", p.ID)
+	}
+	return balance.Fetch(ctx, p.ID, key)
+}
+
+// skillPaths resolves the skill roots passed to the engine. The engine still
+// auto-discovers its own native directories; these are warden-managed extras.
+func (r *Runner) skillPaths(workdir string) ([]string, error) {
+	return skills.Resolve(workdir, r.Cfg.Skills.Paths)
 }
 
 // mcpServers translates the warden MCP schema into the engine's mcp.servers.

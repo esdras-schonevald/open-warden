@@ -1,13 +1,17 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
+	"github.com/esdras-schonevald/open-warden/internal/balance"
 	"github.com/esdras-schonevald/open-warden/internal/config"
 	"github.com/esdras-schonevald/open-warden/internal/economy"
 	"github.com/esdras-schonevald/open-warden/internal/warden"
@@ -22,7 +26,7 @@ func testModel(t *testing.T) *Model {
 	m := &Model{
 		opts: Options{
 			Cfg:     &config.Config{Model: "qwen-coder-30b"},
-			Version: "0.13.3",
+			Version: "0.13.4",
 			Logo:    true,
 			Warden:  warden.Options{Workdir: "/workspace"},
 		},
@@ -46,7 +50,7 @@ func testModel(t *testing.T) *Model {
 func TestViewSplashAndLogo(t *testing.T) {
 	m := testModel(t)
 	view := m.View()
-	if !strings.Contains(view, "open-warden v0.13.3") {
+	if !strings.Contains(view, "open-warden v0.13.4") {
 		t.Fatalf("version missing from splash: %q", view)
 	}
 	if !strings.Contains(view, "█████") {
@@ -174,6 +178,148 @@ func TestWrapAndFormat(t *testing.T) {
 		if got := formatTokens(n); got != want {
 			t.Fatalf("formatTokens(%d) = %q want %q", n, got, want)
 		}
+	}
+}
+
+func TestAssistantMarkdown(t *testing.T) {
+	m := testModel(t)
+	msg := message{
+		role:     roleAssistant,
+		text:     "# Title\n\n- one\n- two\n\n```go\nfmt.Println(1)\n```\n",
+		complete: true,
+	}
+	out := ansi.Strip(m.renderMessage(&msg, 60))
+	if !strings.Contains(out, "Title") || strings.Contains(out, "# Title") {
+		t.Fatalf("heading not rendered: %q", out)
+	}
+	if !strings.Contains(out, "• one") {
+		t.Fatalf("list not rendered: %q", out)
+	}
+	if !strings.Contains(out, "fmt.Println(1)") {
+		t.Fatalf("code block missing: %q", out)
+	}
+	if msg.rendered == "" || msg.renderedWidth != 60 {
+		t.Fatalf("render not cached: %+v", msg)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if ansi.StringWidth(line) > 60 {
+			t.Fatalf("line exceeds width: %q (%d)", line, ansi.StringWidth(line))
+		}
+	}
+}
+
+func TestAssistantMarkdownStreamsPlain(t *testing.T) {
+	m := testModel(t)
+	msg := message{role: roleAssistant, text: "# Title"}
+	out := ansi.Strip(m.renderMessage(&msg, 60))
+	if !strings.Contains(out, "# Title") {
+		t.Fatalf("streaming should stay plain: %q", out)
+	}
+}
+
+func TestSidebarLabelSpacing(t *testing.T) {
+	m := testModel(t)
+	m.messages = append(m.messages, message{role: roleUser, text: "hello"})
+	m.balance = balance.Snapshot{Available: true, Provider: "deepseek", Amount: 3.35}
+	out := ansi.Strip(m.sidebarView(60))
+	if !strings.Contains(out, "budget  $") {
+		t.Fatalf("top-level label padding missing: %q", out)
+	}
+	if !strings.Contains(out, "  mode    ") {
+		t.Fatalf("indented label padding missing: %q", out)
+	}
+	if !strings.Contains(out, "balance $") || !strings.Contains(out, "3.3500") {
+		t.Fatalf("balance line missing: %q", out)
+	}
+	if !strings.Contains(out, "limit   balance") {
+		t.Fatalf("limit source missing: %q", out)
+	}
+}
+
+func TestSkillSummary(t *testing.T) {
+	workdir := t.TempDir()
+	dir := filepath.Join(workdir, ".warden", "skills", "go-edit")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: go-edit\ndescription: Use when editing Go code.\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := testModel(t)
+	m.opts.Warden.Workdir = workdir
+	out := m.skillSummary()
+	if !strings.Contains(out, "go-edit") || !strings.Contains(out, "autoinvoke") {
+		t.Fatalf("skill summary missing skill: %q", out)
+	}
+}
+
+func TestDetailsCollapsedByDefault(t *testing.T) {
+	m := testModel(t)
+	m.messages = []message{
+		{role: roleUser, text: "do it"},
+		{role: roleReasoning, text: "SECRET-REASONING"},
+		{role: roleTool, toolName: "shell", toolStatus: "ok", toolInput: "go test ./...", text: "PASS\nSECRET-OUTPUT"},
+		{role: roleAssistant, complete: true, text: "all done"},
+	}
+	out := ansi.Strip(m.transcriptContent(60))
+	if strings.Contains(out, "SECRET-REASONING") || strings.Contains(out, "SECRET-OUTPUT") || strings.Contains(out, "go test") {
+		t.Fatalf("collapsed details leaked: %q", out)
+	}
+	if !strings.Contains(out, "shell") || !strings.Contains(out, "all done") {
+		t.Fatalf("summary or assistant text missing: %q", out)
+	}
+
+	m.details = true
+	out = ansi.Strip(m.transcriptContent(60))
+	for _, want := range []string{"SECRET-REASONING", "SECRET-OUTPUT", "go test"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expanded details missing %q: %q", want, out)
+		}
+	}
+}
+
+func TestEffectiveBudget(t *testing.T) {
+	m := testModel(t)
+	m.balance = balance.Snapshot{Available: false}
+	m.baseBudget = 0
+	if got := m.effectiveBudget(); got != warden.DefaultSessionBudget {
+		t.Fatalf("default budget = %v", got)
+	}
+	m.balance = balance.Snapshot{Available: true, Amount: 3.38}
+	if got := m.effectiveBudget(); got != 3.38 {
+		t.Fatalf("balance budget = %v", got)
+	}
+	m.baseBudget = 5
+	if got := m.effectiveBudget(); got != 3.38 {
+		t.Fatalf("balance should cap budget: %v", got)
+	}
+	m.baseBudget = 2
+	if got := m.effectiveBudget(); got != 2 {
+		t.Fatalf("configured budget below balance = %v", got)
+	}
+	m.balance.Amount = 0
+	if got := m.effectiveBudget(); got <= 0 {
+		t.Fatalf("zero balance must not mean unlimited: %v", got)
+	}
+}
+
+func TestJumpToLatest(t *testing.T) {
+	m := testModel(t)
+	for i := 0; i < 80; i++ {
+		m.messages = append(m.messages, message{role: roleUser, text: "line"})
+	}
+	m.render()
+	m.vp.SetYOffset(0)
+	m.follow = false
+	if got, want := m.jumpBarY(), 1+m.vp.Height; got != want {
+		t.Fatalf("jumpBarY = %d want %d", got, want)
+	}
+	if !m.jumpBarClicked(m.jumpBarY()) {
+		t.Fatal("jump bar should be clickable")
+	}
+	m.jumpToLatest()
+	if !m.follow || !m.vp.AtBottom() {
+		t.Fatal("jump did not pin the viewport to the bottom")
 	}
 }
 

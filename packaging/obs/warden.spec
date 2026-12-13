@@ -1,4 +1,4 @@
-%{!?warden_version: %global warden_version 0.13.3}
+%{!?warden_version: %global warden_version 0.13.4}
 Name:           warden
 Version:        %{warden_version}
 Release:        0
@@ -31,7 +31,7 @@ tar xzf %{SOURCE0}
 # Prebuilt portable tarball; nothing to compile.
 
 %install
-install -Dm0755 Warden-%{version}-x86_64/bin/open-warden %{buildroot}%{_bindir}/open-warden
+install -Dm0755 Warden-%{version}-x86_64/libexec/warden/open-warden %{buildroot}%{_libexecdir}/warden/open-warden
 install -Dm0755 %{SOURCE1} %{buildroot}%{_bindir}/warden
 install -Dm0755 Warden-%{version}-x86_64/libexec/warden/opencode %{buildroot}%{_libexecdir}/warden/opencode
 install -Dm0644 %{SOURCE2} %{buildroot}%{_datadir}/applications/warden.desktop
@@ -42,7 +42,7 @@ install -Dm0644 %{SOURCE4} %{buildroot}%{_docdir}/%{name}/ENGINE-NOTICE
 
 %files
 %{_bindir}/warden
-%{_bindir}/open-warden
+%{_libexecdir}/warden/open-warden
 %{_libexecdir}/warden/opencode
 %{_datadir}/applications/warden.desktop
 %{_datadir}/icons/hicolor/256x256/apps/warden.png

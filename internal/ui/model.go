@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -12,10 +13,14 @@ import (
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/glamour"
 
+	"github.com/esdras-schonevald/open-warden/internal/balance"
 	"github.com/esdras-schonevald/open-warden/internal/config"
 	"github.com/esdras-schonevald/open-warden/internal/economy"
 	"github.com/esdras-schonevald/open-warden/internal/gateway"
+	"github.com/esdras-schonevald/open-warden/internal/skills"
+	"github.com/esdras-schonevald/open-warden/internal/update"
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
@@ -48,6 +53,13 @@ type message struct {
 	toolName   string
 	toolInput  string
 	toolStatus string
+
+	// Assistant messages are markdown. complete marks the end of a streamed
+	// block; rendered/renderedWidth cache the terminal rendering for the last
+	// width, so a resize or a new delta invalidates it.
+	complete      bool
+	rendered      string
+	renderedWidth int
 }
 
 type sessionStartedMsg struct {
@@ -64,6 +76,24 @@ type eventMsg struct{ ev warden.SessionEvent }
 type agentModeMsg struct {
 	mode string
 	err  error
+}
+type balanceMsg struct {
+	snap  balance.Snapshot
+	err   error
+	model string
+}
+type updateMsg struct {
+	info update.Info
+	err  error
+}
+type updateInstallMsg struct {
+	path    string
+	cleanup func()
+	err     error
+}
+type updateDoneMsg struct {
+	target string
+	err    error
 }
 type tickMsg struct{}
 
@@ -115,12 +145,32 @@ type Model struct {
 	snap warden.Snapshot
 	gw   gateway.Stats
 
+	// balance is the provider credit reading. baseBudget stores the explicit
+	// budget from flags/config; effectiveBudget combines both.
+	balance    balance.Snapshot
+	balanceErr string
+	balanceFor string
+	baseBudget float64
+
+	updateInfo     update.Info
+	updateErr      string
+	updateChecked  bool
+	updateChecking bool
+	updateNotified bool
+	pendingUpdate  bool
+
 	showSidebar bool
+	details     bool
 	quitting    bool
 	lastStep    string
 	lastRender  time.Time
 	dirty       bool
 	debug       *os.File
+
+	// md renders assistant markdown. It is rebuilt only when the transcript
+	// width changes.
+	md      *glamour.TermRenderer
+	mdWidth int
 }
 
 // Run starts the interactive interface. It returns when the user quits.
@@ -166,6 +216,10 @@ func Run(ctx context.Context, opts Options) error {
 		follow:       true,
 		agentMode:    "agent",
 	}
+	m.baseBudget = opts.Warden.Budget
+	if m.baseBudget <= 0 && opts.Cfg != nil {
+		m.baseBudget = opts.Cfg.Budget
+	}
 	// Fallback size: script/PTY harnesses sometimes do not report a window
 	// size. A real WindowSizeMsg overrides this immediately.
 	m.width, m.height, m.ready = 80, 24, true
@@ -203,7 +257,11 @@ func (m *Model) dbg(format string, args ...any) {
 }
 
 func (m *Model) Init() tea.Cmd {
-	return tick()
+	cmds := []tea.Cmd{tick(), m.updateCmd(false)}
+	if cmd := m.balanceCmd(m.currentModel()); cmd != nil {
+		cmds = append(cmds, cmd)
+	}
+	return tea.Batch(cmds...)
 }
 
 func tick() tea.Cmd {
@@ -233,6 +291,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 	case tea.MouseMsg:
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && m.jumpBarClicked(msg.Y) {
+			m.jumpToLatest()
+			return m, nil
+		}
 		var cmd tea.Cmd
 		m.vp, cmd = m.vp.Update(msg)
 		m.follow = m.vp.AtBottom()
@@ -295,6 +357,77 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, tea.Batch(cmds...)
+	case updateMsg:
+		m.updateChecking = false
+		m.updateChecked = true
+		if msg.err != nil && msg.info.Latest == "" {
+			m.updateErr = msg.err.Error()
+			if m.pendingUpdate {
+				m.pendingUpdate = false
+				m.addError("update check: " + msg.err.Error())
+			}
+			return m, nil
+		}
+		m.updateErr = ""
+		m.updateInfo = msg.info
+		if msg.info.Available && !m.updateNotified {
+			m.updateNotified = true
+			m.addNotice(fmt.Sprintf("update available: %s · /update", msg.info.Latest))
+		}
+		if m.pendingUpdate {
+			m.pendingUpdate = false
+			if msg.info.Available {
+				return m, m.startUpdate()
+			}
+			if msg.info.Dev {
+				m.addNotice("development build; update check skipped")
+			} else {
+				m.addNotice("warden is up to date")
+			}
+		}
+		return m, nil
+	case updateInstallMsg:
+		if msg.err != nil {
+			if msg.cleanup != nil {
+				msg.cleanup()
+			}
+			m.addError("update: " + msg.err.Error())
+			return m, nil
+		}
+		cleanup := msg.cleanup
+		target := m.updateInfo.Latest
+		cmd := exec.Command("sudo", "zypper", "--no-gpg-checks", "--non-interactive", "install", msg.path)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
+			if cleanup != nil {
+				cleanup()
+			}
+			return updateDoneMsg{target: target, err: err}
+		})
+	case updateDoneMsg:
+		if msg.err != nil {
+			m.addError("update: " + msg.err.Error())
+			return m, nil
+		}
+		m.updateInfo.Available = false
+		m.addNotice("updated to " + msg.target + "; restart warden to use the new version")
+		return m, nil
+	case balanceMsg:
+		if msg.err != nil {
+			m.balanceErr = msg.err.Error()
+			m.balance = balance.Snapshot{}
+			m.balanceFor = msg.model
+			m.dbg("balance %s: %v", msg.model, msg.err)
+			return m, nil
+		}
+		m.balance = msg.snap
+		m.balanceErr = ""
+		m.balanceFor = msg.model
+		if m.baseBudget > 0 && msg.snap.Available && msg.snap.Amount < m.baseBudget {
+			m.addNotice(fmt.Sprintf("provider balance $%.4f is below the $%.2f budget; using the balance as the session limit", msg.snap.Amount, m.baseBudget))
+		}
+		m.applyEffectiveBudget()
+		return m, nil
 	case tickMsg:
 		m.refresh()
 		if m.dirty {
@@ -327,6 +460,10 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+b":
 		m.showSidebar = !m.showSidebar
 		m.resize()
+		return m, nil
+	case "ctrl+o":
+		m.details = !m.details
+		m.render()
 		return m, nil
 	case "ctrl+l":
 		m.messages = nil
@@ -377,6 +514,26 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.resizeInput()
 		return m, cmd
 	}
+}
+
+// jumpBarY is the terminal row of the clickable "jump to latest" status
+// line: one header row plus the body viewport.
+func (m *Model) jumpBarY() int {
+	if !m.ready || m.width < 60 || m.height < 15 || len(m.messages) == 0 || m.follow {
+		return -1
+	}
+	return 1 + m.vp.Height
+}
+
+func (m *Model) jumpBarClicked(y int) bool {
+	bar := m.jumpBarY()
+	return bar >= 0 && y == bar
+}
+
+func (m *Model) jumpToLatest() {
+	m.vp.GotoBottom()
+	m.follow = true
+	m.render()
 }
 
 func nextAgentMode(mode string) string {
@@ -478,8 +635,9 @@ func (m *Model) command(line string) tea.Cmd {
 		return tea.Quit
 	case "/help", "/?":
 		m.addNotice(strings.Join([]string{
-			"commands: /model <alias> · /budget <usd> · /cost · /context · /clear · /new · /quit",
+			"commands: /model <alias> · /budget <usd> · /balance · /cost · /context · /skills · /details · /update · /clear · /new · /quit",
 			"modes: /plan (edits denied) · /agent (edits allowed) · shift+tab toggles",
+			"details: ctrl+o toggles reasoning and tool input/output",
 			"scroll: pgup/pgdown · ctrl+u/ctrl+d half page · shift+up/down line · home/end · mouse wheel",
 			"input: enter sends · ctrl+j / alt+enter newline (shift+enter when the terminal reports it)",
 		}, "\n"))
@@ -516,6 +674,24 @@ func (m *Model) command(line string) tea.Cmd {
 		}
 		m.addNotice(b.String())
 		return nil
+	case "/skills":
+		m.addNotice(m.skillSummary())
+		return nil
+	case "/details", "/verbose":
+		switch strings.ToLower(strings.TrimSpace(arg)) {
+		case "", "toggle":
+			m.details = !m.details
+		case "on", "true", "1":
+			m.details = true
+		case "off", "false", "0":
+			m.details = false
+		default:
+			m.addError("usage: /details [on|off]")
+			return nil
+		}
+		m.render()
+		m.addNotice("details: " + m.detailsLabel())
+		return nil
 	case "/clear":
 		m.messages = nil
 		m.assistantIdx, m.reasoningIdx = -1, -1
@@ -544,7 +720,7 @@ func (m *Model) command(line string) tea.Cmd {
 		}
 	case "/budget":
 		if arg == "" {
-			m.addNotice(fmt.Sprintf("current budget: $%.2f", m.budget()))
+			m.addNotice(fmt.Sprintf("current limit: $%.2f (%s)", m.budget(), m.limitSource()))
 			return nil
 		}
 		v, err := strconv.ParseFloat(arg, 64)
@@ -552,12 +728,36 @@ func (m *Model) command(line string) tea.Cmd {
 			m.addError("usage: /budget <usd>")
 			return nil
 		}
+		m.baseBudget = v
 		m.opts.Warden.Budget = v
-		if m.session != nil {
-			m.session.SetBudget(v)
-		}
-		m.addNotice(fmt.Sprintf("budget set to $%.2f", v))
+		m.applyEffectiveBudget()
+		m.addNotice(fmt.Sprintf("budget set to $%.2f (limit %s $%.2f)", v, m.limitSource(), m.budget()))
 		return nil
+	case "/update":
+		if m.streaming || m.starting {
+			m.addNotice("wait for the current turn to finish before updating")
+			return nil
+		}
+		if m.updateInfo.Available {
+			return m.startUpdate()
+		}
+		if m.updateChecked && m.updateErr == "" {
+			m.addNotice("warden is up to date")
+			return nil
+		}
+		m.pendingUpdate = true
+		m.updateChecking = true
+		m.addNotice("checking for updates…")
+		return m.updateCmd(true)
+	case "/balance":
+		if m.balance.Available {
+			m.addNotice(fmt.Sprintf("provider balance: $%.4f (%s) · checked %s", m.balance.Amount, m.balance.Provider, m.balance.CheckedAt.Local().Format("15:04:05")))
+		} else if m.balanceErr != "" {
+			m.addNotice("provider balance unavailable: " + m.balanceErr)
+		} else {
+			m.addNotice("provider balance: checking…")
+		}
+		return m.balanceCmd(m.currentModel())
 	case "/new":
 		old := m.session
 		m.session = nil
@@ -590,7 +790,9 @@ func (m *Model) handleEvent(ev warden.SessionEvent) {
 			m.messages = append(m.messages, message{role: roleAssistant})
 			m.assistantIdx = len(m.messages) - 1
 		}
-		m.messages[m.assistantIdx].text += ev.Text
+		msg := &m.messages[m.assistantIdx]
+		msg.text += ev.Text
+		msg.rendered = ""
 	case warden.EventTextEnd:
 		if m.assistantIdx < 0 || m.assistantIdx >= len(m.messages) || m.messages[m.assistantIdx].role != roleAssistant {
 			m.messages = append(m.messages, message{role: roleAssistant, text: ev.Text})
@@ -598,6 +800,10 @@ func (m *Model) handleEvent(ev warden.SessionEvent) {
 		} else if ev.Text != "" {
 			m.messages[m.assistantIdx].text = ev.Text
 		}
+		msg := &m.messages[m.assistantIdx]
+		msg.complete = true
+		msg.rendered = ""
+		msg.renderedWidth = 0
 	case warden.EventReasoningStart:
 		m.reasoningIdx = -1
 	case warden.EventReasoningDelta:
@@ -703,6 +909,164 @@ func (m *Model) refresh() {
 	}
 }
 
+func (m *Model) updateCmd(force bool) tea.Cmd {
+	ctx := m.opts.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	stateFile := ""
+	if m.opts.Cfg != nil {
+		stateFile = m.opts.Cfg.StateFile
+	}
+	current := m.opts.Version
+	if !force && update.IsDev(current) {
+		return nil
+	}
+	return func() tea.Msg {
+		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+		info, err := update.Check(callCtx, current, stateFile, update.DefaultTTL, force)
+		return updateMsg{info: info, err: err}
+	}
+}
+
+func (m *Model) startUpdate() tea.Cmd {
+	if m.streaming || m.starting {
+		m.addNotice("wait for the current turn to finish before updating")
+		return nil
+	}
+	if !m.updateInfo.Available {
+		m.addNotice("warden is up to date")
+		return nil
+	}
+	baseCtx := m.opts.Context
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	exe, _ := os.Executable()
+	install := update.Detect(baseCtx, exe)
+	info := m.updateInfo
+	switch install.Kind {
+	case update.KindAppImage:
+		m.addNotice("downloading " + info.Latest + " AppImage…")
+		return func() tea.Msg {
+			ctx, cancel := context.WithTimeout(baseCtx, 5*time.Minute)
+			defer cancel()
+			err := update.ApplyAppImage(ctx, info, install.Path)
+			return updateDoneMsg{target: info.Latest, err: err}
+		}
+	case update.KindRPM:
+		m.addNotice("downloading " + info.Latest + " RPM…")
+		return func() tea.Msg {
+			ctx, cancel := context.WithTimeout(baseCtx, 5*time.Minute)
+			defer cancel()
+			path, cleanup, err := update.PrepareRPM(ctx, info)
+			return updateInstallMsg{path: path, cleanup: cleanup, err: err}
+		}
+	default:
+		m.addNotice(update.Instructions(info, install))
+		return nil
+	}
+}
+
+func (m *Model) balanceCmd(model string) tea.Cmd {
+	if m.opts.Runner == nil || strings.TrimSpace(model) == "" {
+		return nil
+	}
+	ctx := m.opts.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return func() tea.Msg {
+		callCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		defer cancel()
+		snap, err := m.opts.Runner.Balance(callCtx, model)
+		return balanceMsg{snap: snap, err: err, model: model}
+	}
+}
+
+// effectiveBudget combines the explicit budget with the provider balance. When
+// no budget was configured, the balance becomes the ceiling; a zero balance is
+// treated as an exhausted ceiling instead of "unlimited".
+func (m *Model) effectiveBudget() float64 {
+	limit := m.baseBudget
+	if m.balance.Available {
+		amount := m.balance.Amount
+		if amount < 0 {
+			amount = 0
+		}
+		if limit <= 0 || amount < limit {
+			limit = amount
+		}
+		if limit <= 0 {
+			return 0.000001
+		}
+		return limit
+	}
+	if limit <= 0 {
+		return warden.DefaultSessionBudget
+	}
+	return limit
+}
+
+func (m *Model) applyEffectiveBudget() {
+	limit := m.effectiveBudget()
+	if m.session != nil {
+		m.session.SetBudget(limit)
+	} else {
+		m.opts.Warden.Budget = limit
+	}
+}
+
+func (m *Model) limitSource() string {
+	if m.balance.Available && (m.baseBudget <= 0 || m.balance.Amount < m.baseBudget) {
+		return "balance"
+	}
+	if m.baseBudget > 0 {
+		return "configured"
+	}
+	return "default"
+}
+
+func (m *Model) skillSummary() string {
+	workdir := m.opts.Warden.Workdir
+	if workdir == "" {
+		workdir = "."
+	}
+	var extra []string
+	if m.opts.Cfg != nil {
+		extra = m.opts.Cfg.Skills.Paths
+	}
+	roots, err := skills.Resolve(workdir, extra)
+	if err != nil {
+		return "skills: " + err.Error()
+	}
+	res := skills.Discover(roots)
+	var b strings.Builder
+	if len(res.Roots) == 0 {
+		return "skills: no roots found (add .warden/skills/<name>/SKILL.md)"
+	}
+	fmt.Fprintf(&b, "skills (%d)", len(res.Skills))
+	for _, s := range res.Skills {
+		mode := "autoinvoke"
+		switch {
+		case s.Description == "":
+			mode = "no-desc"
+		case !s.AutoInvoke:
+			mode = "user-only"
+		}
+		fmt.Fprintf(&b, "\n  %-18s %-10s %s", s.Name, mode, truncateOneLine(s.Description, 70))
+	}
+	if len(res.Skills) == 0 {
+		b.WriteString("\nnone found")
+	}
+	b.WriteString("\nroots: " + strings.Join(res.Roots, ", "))
+	for _, warning := range res.Warnings {
+		b.WriteString("\nwarning: " + warning)
+	}
+	return b.String()
+}
+
 func (m *Model) addNotice(text string) {
 	if strings.TrimSpace(text) == "" {
 		return
@@ -733,10 +1097,7 @@ func (m *Model) budget() float64 {
 	if m.snap.Budget > 0 {
 		return m.snap.Budget
 	}
-	if m.opts.Warden.Budget > 0 {
-		return m.opts.Warden.Budget
-	}
-	return m.opts.Cfg.Budget
+	return m.effectiveBudget()
 }
 
 func (m *Model) costSummary() string {

@@ -20,6 +20,10 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/usage"
 )
 
+// DefaultSessionBudget is the fallback TUI ceiling when neither the caller
+// nor the config sets a budget and the provider balance is unavailable.
+const DefaultSessionBudget = 2.00
+
 // SessionEventKind classifies a streamed interactive event.
 type SessionEventKind string
 
@@ -150,7 +154,7 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 		primary = m
 	}
 	workdir := firstNonEmpty(opts.Workdir, spec.Workdir, ".")
-	env, cleanup, err := r.prepareEngineConfig(primary)
+	env, cleanup, err := r.prepareEngineConfig(primary, workdir)
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +203,9 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 	if budget <= 0 {
 		budget = r.Cfg.Budget
 	}
+	if budget <= 0 {
+		budget = DefaultSessionBudget
+	}
 	imageBase, imageCount := r.imageSnapshot()
 	s := &Session{
 		Runner:     r,
@@ -236,14 +243,18 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 }
 
 // prepareEngineConfig builds the scoped engine config (gateway overrides,
-// subagent policy, economy and disabled tools).
-func (r *Runner) prepareEngineConfig(primary string) ([]string, func(), error) {
+// subagent policy, economy, disabled tools and skill roots).
+func (r *Runner) prepareEngineConfig(primary, workdir string) ([]string, func(), error) {
 	pol := engine.SubagentPolicy{}
 	if r.subagentEnabled() {
 		sub := r.subagentModel(primary)
 		if sub != "" {
 			pol = engine.SubagentPolicy{Enabled: true, Model: registry.EngineRef(sub)}
 		}
+	}
+	skillPaths, err := r.skillPaths(workdir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("skills: %w", err)
 	}
 	return engine.PrepareConfig(engine.ConfigOptions{
 		Subagents:    pol,
@@ -253,6 +264,7 @@ func (r *Runner) prepareEngineConfig(primary string) ([]string, func(), error) {
 		ImageModel:   r.engineImageModel(),
 		CodeMode:     r.Cfg.Economy.CodeMode,
 		MCP:          r.mcpServers(),
+		Skills:       skillPaths,
 	})
 }
 

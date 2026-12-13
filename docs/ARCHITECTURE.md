@@ -96,6 +96,17 @@ are either cataloged through `execute` or exposed directly. Warden never
 installs or sandboxes the MCP server; Playwright/Node/Chromium are the user's
 responsibility.
 
+## Skills
+
+Skills use the engine's native progressive disclosure. Warden resolves skill
+roots (`<workdir>/.warden/skills`, the user config directory and
+`skills.paths`), discovers `SKILL.md` files for `warden skills list` and
+the TUI `/skills` command, and passes the roots to the engine as
+`skills.paths`. The engine catalogs only name and description; the body is
+loaded by the `skill` tool when the model invokes it, so unused skills do not
+inflate the prompt. Warden does not execute skills itself and does not duplicate
+the engine catalog. Native skills require engine >= 2.5.1.
+
 ## Image generation
 
 When `image_model` is set, warden injects a separate internal provider
@@ -107,6 +118,26 @@ proxied like any other provider call but skip the chat output cap and context
 trim, are admitted by RPM with zero token weight, and add the registry
 per-image price to the gateway's image counters. The run budget poller, report
 and TUI include that cost.
+
+## Provider balance and session budget
+
+The TUI reads the remaining provider credit when the provider exposes a
+balance endpoint (DeepSeek `user/balance`, OpenRouter `credits`; SiliconFlow's
+legacy endpoint is best-effort and may return 410). The reading is advisory and
+never blocks the session. The effective ceiling is the configured budget,
+capped by the balance when it is lower; without either, the default TUI
+session budget is US$ 2.00. A zero balance is treated as exhausted, not
+unlimited.
+
+## Updates
+
+`internal/update` checks the latest GitHub release with a 24-hour cache and
+selects the asset for the detected installation: RPM (verified download plus
+`zypper --no-gpg-checks install`), AppImage (verified download plus atomic
+rename), or printed instructions for Docker/manual installs. Release assets
+include `checksums.txt`. The TUI checks asynchronously, shows `↑ vX` in the
+header and runs the upgrade through `/update`; RPM uses `tea.ExecProcess` so
+sudo can prompt in the normal terminal.
 
 ## Token economy
 
@@ -143,9 +174,9 @@ Compaction is deterministic so repeated requests keep a stable prefix. Modes are
 - Engine database (`XDG_DATA_HOME/opencode/opencode.db`): per-session tokens,
   cost and messages; read-only access from warden.
 - `<state dir>/context/`: side files for reversible tool-output compaction and
-  `index.jsonl`, a metadata index consumed by `open-warden context` and the TUI
+  `index.jsonl`, a metadata index consumed by `warden context` and the TUI
   `/context` command. The recall MCP is optional and deferred.
-- `open-warden gc` prunes side files/index and top-level engine sessions older
+- `warden gc` prunes side files/index and top-level engine sessions older
   than a cutoff (via the engine CLI); `doctor` reports context/DB sizes and the
   session count. The TUI transcript is in-memory and capped between turns.
 - Temporary scoped engine configs: created with `0600` per run/session and
@@ -167,8 +198,9 @@ Compaction is deterministic so repeated requests keep a stable prefix. Modes are
 - Docker image: Go binary + engine + runtime tools; `/data` for engine/state.
 - AppImage/tarball: self-contained Go binary + engine, `AppRun`/wrapper sets PATH
   and isolates the engine DB; no Docker or system package required.
-- RPM: same payload at `/usr/bin/open-warden`, `/usr/bin/warden` wrapper and
-  `/usr/libexec/warden/opencode`; local `zypper` install is tested. OBS recipe
+- RPM: only `/usr/bin/warden` is exposed; the Go binary is installed at
+  `/usr/libexec/warden/open-warden` and the bundled engine at
+  `/usr/libexec/warden/opencode`. Local `zypper` install is tested. OBS recipe
   and tarball-based source service are in `packaging/obs`; publishing the
   `home:` repo (by-name `zypper install warden`) is the remaining step.
 

@@ -27,6 +27,7 @@ const (
 	MinInteractive = "2.0.29"
 	MinImage       = "2.2.2"
 	MinCodeMode    = "2.5.1"
+	MinSkills      = "2.5.1"
 )
 
 // Version returns the engine version reported by `<binary> --version`.
@@ -267,6 +268,9 @@ type ConfigOptions struct {
 	CodeMode string
 	// MCP is the translated mcp.servers map.
 	MCP map[string]any
+	// Skills lists extra directories for native SKILL.md discovery. The
+	// engine loads a skill body only when the model invokes it.
+	Skills []string
 }
 
 // PrepareConfig writes a scoped engine config (subagent policy and provider
@@ -402,6 +406,9 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 
 	if len(opts.MCP) > 0 {
 		cfg["mcp"] = map[string]any{"servers": opts.MCP}
+	}
+	if len(opts.Skills) > 0 {
+		cfg["skills"] = map[string]any{"paths": opts.Skills}
 	}
 
 	if len(cfg) == 0 {

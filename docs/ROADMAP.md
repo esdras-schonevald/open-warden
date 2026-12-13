@@ -4,7 +4,7 @@ Delivery is token-budgeted, not day-estimated. Budgets use the `deepseek-flash`
 registry price (input $0.15/M, output $0.60/M, cache read $0.003/M) and assume
 ~50% cached input. Treat them as planning envelopes, not guarantees. Record the
 actual consumption of every delivery in `docs/STATE.md` using
-`open-warden report --json`.
+`warden report --json`.
 
 ## Compatibility policy
 
@@ -23,8 +23,8 @@ actual consumption of every delivery in `docs/STATE.md` using
 |---|---|---|---|---|
 | 0.9.0 | Interactive interface (`tui`) with serve+SSE, consumption panel, logo/version, session budget, ephemeral sessions; economy tool disabling | 2.0.29 | $1.50 | done |
 | 0.9.1 | Native token economy v1: proxy-side tool-output compaction, ANSI strip, JSON minification, command-aware summaries, side-file recall, compression metrics in report/TUI | 2.0.29 | $1.50 | done |
-| 0.10.0 | Context store v2: metadata index (`index.jsonl`), `open-warden context` CLI, TUI `/context`, stronger subagent delegation policy for high-volume output; recall MCP deferred (optional) | 2.0.29 | $1.00 | done |
-| 0.10.1 | Retention/GC: `open-warden gc` for side files/index and engine sessions, disk/session report in `doctor`, TUI transcript cap | 2.0.29 | $0.50 | done |
+| 0.10.0 | Context store v2: metadata index (`index.jsonl`), `warden context` CLI, TUI `/context`, stronger subagent delegation policy for high-volume output; recall MCP deferred (optional) | 2.0.29 | $1.00 | done |
+| 0.10.1 | Retention/GC: `warden gc` for side files/index and engine sessions, disk/session report in `doctor`, TUI transcript cap | 2.0.29 | $0.50 | done |
 | 0.11.0 | Engine upgrade to 2.5.1 + contract suite (2.0.29 baseline, 2.5.1 current), `engine-contract` workflow, version gates in `doctor` | 2.5.1 | $1.50 | done |
 | 0.11.1 | Image generation: `--image-model`, registry entry for `siliconflow/Tongyi-MAI/Z-Image-Turbo`, gateway image accounting, per-image budget/report | ≥ 2.2.2 | $1.00 | done |
 | 0.12.0 | Code Mode: `off/full/repl`, TUI default full, run default off with `--codemode`, engine gate 2.5.1, benchmark and session tests | 2.5.1 | $1.50 | done |
@@ -34,10 +34,12 @@ actual consumption of every delivery in `docs/STATE.md` using
 | 0.13.1 | TUI: auto-follow/resize fix, scrolling and navigation hints, plan/agent mode, economy/savings visibility | 2.5.1 | $0.50 | done |
 | 0.13.2 | Fix: surface engine startup/version stderr and document Docker `/data` permissions (`--user`/volume ownership) | 2.5.1 | $0.20 | done |
 | 0.13.3 | Distribution A+B: AppImage/tarball, openSUSE RPM, `/usr/bin/warden` wrapper, OBS recipe; local `zypper` install tested | 2.5.1 | $0.75 | done |
+| 0.13.4 | Skills, provider balance and self-update; TUI Markdown, collapsed details and jump to latest | 2.5.1 | $1.00 | done |
 | 0.14.0 | Distribution B2: publish the OBS `home:` repo so `zypper install warden` works by name (requires OBS account) | 2.5.1 | $0.50 | next |
 
-Envelope for all milestones above: **8.5–22.5M input tokens, 0.8–2.2M output
-tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
+Envelope for the 0.9.0–0.13.3 milestones: **8.5–22.5M input tokens, 0.8–2.2M
+output tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
+The 0.13.4 delivery adds its own US$ 1.00 envelope.
 
 ## 0.9.1 acceptance criteria
 
@@ -64,7 +66,7 @@ tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
    contract baseline for one-shot and interactive paths.
 2. The `engine-contract` workflow runs `TestRunIntegration` and
    `TestSessionIntegration` against 2.0.29 and 2.5.1.
-3. `open-warden doctor` reports the engine version and warns when it is below
+3. `warden doctor` reports the engine version and warns when it is below
    the interactive (2.0.29) or image (2.2.2) minimum.
 4. CLI flags, exit codes and report JSON remain additive-only.
 
@@ -75,7 +77,7 @@ tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
    disabled.
 2. The registry exposes `z-image-turbo` as
    `siliconflow/Tongyi-MAI/Z-Image-Turbo` with text input, image output and a
-   per-image price; `open-warden models` lists it under `IMAGE MODELS`.
+   per-image price; `warden models` lists it under `IMAGE MODELS`.
 3. The image provider is a separate internal provider routed through the
    gateway; injecting it never replaces SiliconFlow's chat models.
 4. Image requests skip the chat output cap and context trim, are admitted by
@@ -120,7 +122,7 @@ tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
 ## Open decisions
 
 - Side files default to `<state dir>/context/`; retention is implemented by
-  `open-warden gc` (0.10.1).
+  `warden gc` (0.10.1).
 - The recall MCP is optional and deferred; the JSONL index plus the agent's
   existing `read`/`grep`/`shell` tools cover recall for now. General MCP servers
   are now supported through the thin `mcp.servers` schema (0.12.2).

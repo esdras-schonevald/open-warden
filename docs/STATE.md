@@ -1,17 +1,41 @@
 # Project state
 
-Last updated: 2026-12-13 (0.13.3 AppImage and portable tarball).
+Last updated: 2026-12-13 (0.13.4 skills, balance, self-update and TUI polish).
 
 ## Current version
 
-`0.13.1` (tagged `v0.13.1`; the 0.13.0 external-integration evaluation remains a
+`0.13.4` (tagged `v0.13.4`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
 
+### 0.13.4 — TUI polish, skills, balance and updates
+
+- The TUI renders completed assistant blocks as Markdown (glamour/goldmark):
+  headings, lists, links, tables and fenced code, cached per message and width.
+  Streaming deltas remain plain text, and reasoning/tool output are unchanged.
+- Fixed the consumption panel labels: `line()` no longer trims the leading
+  indent or the trailing tab stop, so values are separated from labels again.
+- Added native progressive-disclosure skills: `skills.paths`, automatic
+  `.warden/skills` and user-config discovery, `warden skills list|validate`,
+  TUI `/skills`, engine `skills.paths` injection and a `doctor` check. Only the
+  name and description are cataloged; the body is loaded on demand.
+- TUI details are collapsed by default: reasoning is hidden, tool cards show
+  only `⚙ name · status`, and `Ctrl+O`/`/details` expands everything.
+- Added a clickable `↓ jump to latest` status bar with the number of lines
+  below; `End` re-pins the viewport.
+- Added provider balance lookup (DeepSeek, OpenRouter, best-effort SiliconFlow),
+  a balance line in the consumption panel, balance-as-limit when no budget is
+  set or the balance is lower, and a US$ 2.00 default TUI session budget.
+- Added `warden update --check`/`warden update` and TUI `/update` with install
+  detection (RPM, AppImage, Docker, manual), release checksum verification and
+  atomic AppImage replacement. Release packaging now publishes `checksums.txt`.
+- Packaging exposes only `warden`: the Go binary lives at
+  `/usr/libexec/warden/open-warden` and `/usr/bin/warden` is the wrapper.
+
 ### 0.9.0 — interactive interface
 
-- `open-warden tui` and bare `open-warden` on a TTY.
+- `warden tui` and bare `warden` on a TTY.
 - Full-screen bubbletea interface: ASCII logo, version under the logo,
   multi-line prompt (`Enter` sends, `Ctrl+J` newline), transcript with
   assistant text, reasoning, tool cards, fallback notices and errors.
@@ -59,7 +83,7 @@ docs-only decision without its own version bump).
   command, absolute path, original bytes/lines and compaction mode for every
   reversible side file. Appends are serialized; duplicate outputs do not grow
   the index.
-- `open-warden context [--last N] [--json] [--state file]` lists compacted tool
+- `warden context [--last N] [--json] [--state file]` lists compacted tool
   outputs.
 - TUI `/context` shows the most recent entries with size and path.
 - Fixed delegation policy now instructs the agent to use the `[warden] full
@@ -70,7 +94,7 @@ docs-only decision without its own version bump).
 
 ### 0.10.1 — retention and GC
 
-- `open-warden gc --older-than 7d` prunes side files and index entries under
+- `warden gc --older-than 7d` prunes side files and index entries under
   `<state dir>/context/`, then deletes top-level engine sessions older than the
   cutoff through the engine CLI (`session delete --standalone`).
 - Flags: `--dry-run`, `--no-context`, `--no-sessions`, `--json`, `--state`,
@@ -101,7 +125,7 @@ docs-only decision without its own version bump).
   US$ 0.005/image).
 - The image model is injected through a separate internal provider
   (`siliconflow-images`) routed by the gateway, so SiliconFlow's chat models are
-  not replaced. `open-warden models` lists it under `IMAGE MODELS`.
+  not replaced. `warden models` lists it under `IMAGE MODELS`.
 - The native engine image tool is re-enabled only when an image model is set
   (it stays in the economy disabled-tools list otherwise).
 - Gateway: image requests skip the chat output cap and context trim, are
@@ -218,8 +242,9 @@ bump for this decision.
 - Verified locally: AppImage `--version`, `models --all`, `doctor` (engine
   2.5.1), and the tarball wrapper. The AppImage is ~127 MB.
 - `packaging/build-rpm.sh` builds `warden-0.13.3-0.x86_64.rpm` (119 MB,
-  installed size 287 MB) with `/usr/bin/warden` wrapper, `/usr/bin/open-warden`
-  and `/usr/libexec/warden/opencode`. Tested in `opensuse/tumbleweed` with
+  installed size 287 MB) with `/usr/bin/warden` wrapper,
+  `/usr/libexec/warden/open-warden` and `/usr/libexec/warden/opencode`.
+  Tested in `opensuse/tumbleweed` with
   `zypper --no-gpg-checks install`, then `warden version` and `warden doctor`
   (engine 2.5.1). The RPM is attached to the v0.13.3 release.
 - `packaging/local-repo.sh` generates a local `rpm-md` repository (with
@@ -253,7 +278,7 @@ bump for this decision.
 - End-to-end compaction with the pinned 2.0.29 engine and a fake provider:
   a 300-line `go test`-like output went from 4,947 to 269 bytes (~1,169 tokens
   saved), with one `0600` side file and populated report fields.
-- Context store: index/read/append tests, `open-warden context` text/JSON smoke
+- Context store: index/read/append tests, `warden context` text/JSON smoke
   test, TUI `/context` test.
 - Retention: context prune test (old file removed, new kept, index rewritten),
   `gc --dry-run`/real smoke test (4.8KB freed), `doctor` disk/session output,
@@ -270,6 +295,10 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.13.4: Markdown render/cache tests, skills discovery/validation/injection
+  tests, balance parsing/lookup tests, and update version-compare, cache and
+  install-detection tests.
+- `go build ./...`, `go vet ./...` and `go test ./...` pass on the 0.13.4 tree.
 
 ## Known limitations
 

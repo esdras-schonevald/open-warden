@@ -17,7 +17,7 @@ cp /path/to/open-warden/packaging/obs/{warden.spec,_service} warden/
 cp /path/to/open-warden/packaging/rpm/{warden-wrapper.sh,warden.desktop,warden.png,ENGINE-NOTICE} warden/
 cd warden
 osc add ./*
-osc commit -m "warden 0.13.3"
+osc commit -m "warden 0.13.4"
 ```
 
 Add `openSUSE_Tumbleweed` (and any other target) to the package repositories in
@@ -37,8 +37,8 @@ OBS signs the RPM; no `--no-gpg-checks` is needed.
 The GitHub release also carries an unsigned RPM built from the same payload:
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.13.3/warden-0.13.3-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.13.3-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.13.4/warden-0.13.4-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.13.4-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 
@@ -47,8 +47,9 @@ signed; OBS packages are signed.
 
 ## Notes
 
-- The package installs `/usr/bin/warden` (wrapper), `/usr/bin/open-warden`,
-  `/usr/libexec/warden/opencode` (bundled engine), desktop file and icon.
+- The package installs `/usr/bin/warden` (wrapper),
+  `/usr/libexec/warden/open-warden` and `/usr/libexec/warden/opencode`
+  (bundled engine), desktop file and icon.
 - The wrapper isolates the engine session DB under
   `${XDG_DATA_HOME:-$HOME/.local/share}/warden/engine/opencode.db`.
 - `ExclusiveArch: x86_64` for now; the engine also publishes an arm64 artifact

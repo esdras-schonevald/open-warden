@@ -24,7 +24,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=engine /usr/local/lib/node_modules/@opencode/cli-linux-x64 /opt/engine
-COPY --from=build /out/open-warden /usr/local/bin/open-warden
+COPY --from=build /out/open-warden /usr/local/bin/warden
 RUN ln -sf /opt/engine/bin/opencode /usr/local/bin/opencode \
  && ln -sf /opt/engine/bin/opencode /usr/local/bin/opencode2
 
@@ -39,5 +39,5 @@ ENV HOME=/data \
 RUN mkdir -p /data /workspace && chmod 0777 /data /workspace
 WORKDIR /workspace
 
-ENTRYPOINT ["open-warden"]
+ENTRYPOINT ["warden"]
 CMD ["version"]

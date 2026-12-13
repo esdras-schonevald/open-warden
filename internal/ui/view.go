@@ -68,6 +68,13 @@ func (m *Model) modeLabel() string {
 	return strings.ToUpper(m.agentModeName())
 }
 
+func (m *Model) detailsLabel() string {
+	if m.details {
+		return "expanded"
+	}
+	return "collapsed"
+}
+
 func (m *Model) agentModeName() string {
 	if m.agentMode == "plan" || (m.agentMode == "" && m.snap.Agent == "plan") {
 		return "plan"
@@ -180,6 +187,9 @@ func (m *Model) headerView() string {
 		workdir = "."
 	}
 	left := fmt.Sprintf(" open warden v%s ", m.opts.Version)
+	if m.updateInfo.Available {
+		left = fmt.Sprintf(" open warden v%s ↑%s ", m.opts.Version, m.updateInfo.Latest)
+	}
 	parts := []string{model, m.modeLabel(), "economy " + economy}
 	if cm := m.opts.Cfg.Economy.CodeMode; cm != "" && cm != "off" {
 		parts = append(parts, "codemode "+cm)
@@ -289,23 +299,31 @@ func (m *Model) inputStatus() string {
 		text += " · " + m.lastStep
 	}
 	if !m.follow {
-		text += " · ↑ scrolled up · end for latest"
+		below := m.vp.TotalLineCount() - (m.vp.YOffset + m.vp.Height)
+		if below < 0 {
+			below = 0
+		}
+		label := "↓ jump to latest · End/click"
+		if below > 0 {
+			label = fmt.Sprintf("↓ jump to latest · %d line(s) below · End/click", below)
+		}
+		return " " + styleAccent.Render(truncateOneLine(label, max(1, m.width-1)))
 	}
 	return " " + styleDim.Render(truncateOneLine(text, max(1, m.width-1)))
 }
 
 func (m *Model) footerView() string {
-	hints := "pgup/pgdn · ctrl+u/d scroll · shift+up/down · home/end · shift+tab mode · /help · ctrl+c quit"
+	hints := "pgup/pgdn · ctrl+u/d scroll · shift+up/down · home/end · ctrl+o details · shift+tab mode · /help · ctrl+c quit"
 	if m.canRetry {
 		hints = "ctrl+r retry · " + hints
 	}
 	if !m.follow {
-		hints = "↑ scrolled · end latest · " + hints
+		hints = "↓ latest: end/click · " + hints
 	}
 	if m.width > 0 && runewidth.StringWidth(hints) > m.width {
-		hints = "pgup/pgdn · /help · ctrl+c quit"
+		hints = "pgup/pgdn · ctrl+o details · /help · ctrl+c quit"
 		if !m.follow {
-			hints = "↑ scrolled · end latest · " + hints
+			hints = "↓ latest: end/click · " + hints
 		}
 	}
 	return styleFaint.Render(" " + truncateOneLine(hints, max(1, m.width-1)))
@@ -313,16 +331,22 @@ func (m *Model) footerView() string {
 
 func (m *Model) transcriptContent(width int) string {
 	var b strings.Builder
-	for i, msg := range m.messages {
-		if i > 0 {
+	first := true
+	for i := range m.messages {
+		rendered := m.renderMessage(&m.messages[i], width)
+		if rendered == "" {
+			continue
+		}
+		if !first {
 			b.WriteString("\n")
 		}
-		b.WriteString(m.renderMessage(msg, width))
+		b.WriteString(rendered)
+		first = false
 	}
 	return b.String()
 }
 
-func (m *Model) renderMessage(msg message, width int) string {
+func (m *Model) renderMessage(msg *message, width int) string {
 	switch msg.role {
 	case roleUser:
 		return styleUser.Render("› you") + "\n" + indent(wrapText(msg.text, width-2), "  ")
@@ -330,9 +354,17 @@ func (m *Model) renderMessage(msg message, width int) string {
 		if strings.TrimSpace(msg.text) == "" {
 			return ""
 		}
+		if msg.complete {
+			if msg.rendered != "" && msg.renderedWidth == width {
+				return styleWarden.Render("warden") + "\n" + msg.rendered
+			}
+			msg.rendered = m.renderMarkdown(msg.text, width)
+			msg.renderedWidth = width
+			return styleWarden.Render("warden") + "\n" + msg.rendered
+		}
 		return styleWarden.Render("warden") + "\n" + wrapText(msg.text, width)
 	case roleReasoning:
-		if strings.TrimSpace(msg.text) == "" {
+		if !m.details || strings.TrimSpace(msg.text) == "" {
 			return ""
 		}
 		return styleReason.Render("✻ thinking") + "\n" + styleReason.Render(indent(wrapText(msg.text, width-2), "  "))
@@ -345,6 +377,11 @@ func (m *Model) renderMessage(msg message, width int) string {
 			status = styleFail.Render("failed")
 		}
 		head := fmt.Sprintf("⚙ %s  %s", msg.toolName, status)
+		if !m.details {
+			// Collapsed cards keep only the tool name and outcome. Commands
+			// and output are available with ctrl+o or /details on.
+			return head
+		}
 		input := truncateOneLine(msg.toolInput, width-4)
 		if input != "" {
 			head += "  " + styleDim.Render(input)
@@ -377,7 +414,10 @@ func (m *Model) sidebarView(height int) string {
 	var b strings.Builder
 	contentWidth := sidebarWidth - 3 // minus border and horizontal padding
 	line := func(k, v string) {
-		k = truncateOneLine(k, contentWidth)
+		// Labels carry their own tab stops (trailing spaces). Do not use
+		// truncateOneLine here: its TrimSpace would drop the padding and the
+		// leading indent, gluing values to labels.
+		k = truncateLabel(k, contentWidth)
 		avail := contentWidth - runewidth.StringWidth(k)
 		if avail < 1 {
 			avail = 1
@@ -409,6 +449,12 @@ func (m *Model) sidebarView(height int) string {
 	} else {
 		line("left    ", "unlimited")
 	}
+	if m.balance.Available {
+		line("balance ", fmt.Sprintf("$%.4f · %s", m.balance.Amount, m.balance.Provider))
+	} else {
+		line("balance ", "n/a")
+	}
+	line("limit   ", m.limitSource())
 	line("elapsed ", formatDuration(m.snap.Elapsed))
 	line("turns   ", fmt.Sprintf("%d", m.snap.Turns))
 	if u := m.snap.Usage; u != nil {
@@ -616,6 +662,15 @@ func shortID(id string) string {
 		return id[:14]
 	}
 	return id
+}
+
+// truncateLabel truncates without trimming whitespace. Sidebar labels use
+// trailing spaces as a tab stop and leading spaces as indentation.
+func truncateLabel(s string, width int) string {
+	if width <= 0 || runewidth.StringWidth(s) <= width {
+		return s
+	}
+	return runewidth.Truncate(s, width-1, "…")
 }
 
 func truncateOneLine(s string, width int) string {

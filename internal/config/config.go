@@ -179,6 +179,13 @@ type MCP struct {
 	Servers map[string]MCPServer `yaml:"servers"`
 }
 
+// Skills adds skill roots for the engine's native progressive-disclosure
+// catalog. Warden also discovers <workdir>/.warden/skills and the user config
+// directory without configuration.
+type Skills struct {
+	Paths []string `yaml:"paths"`
+}
+
 // Config is the top-level warden configuration.
 type Config struct {
 	EngineBin     string         `yaml:"engine_bin"`
@@ -197,6 +204,7 @@ type Config struct {
 	// the public image-model alias (default: z-image-turbo).
 	ImageModel  string `yaml:"image_model"`
 	MCP         *MCP   `yaml:"mcp"`
+	Skills      Skills `yaml:"skills"`
 	Instruction string `yaml:"-"`
 }
 
@@ -291,6 +299,11 @@ func (c *Config) Validate() error {
 	}
 	if c.ContextWindow < 0 {
 		return fmt.Errorf("config: context_window must not be negative")
+	}
+	for i, path := range c.Skills.Paths {
+		if strings.TrimSpace(path) == "" {
+			return fmt.Errorf("config: skills.paths[%d] is empty", i)
+		}
 	}
 	if c.Economy.MaxOutputTokens != nil && *c.Economy.MaxOutputTokens < 0 {
 		return fmt.Errorf("config: economy.max_output_tokens must not be negative")

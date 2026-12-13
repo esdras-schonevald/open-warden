@@ -6,4 +6,4 @@ if [ -z "${OPENCODE_DB:-}" ]; then
   export OPENCODE_DB
   mkdir -p "$(dirname "$OPENCODE_DB")" 2>/dev/null || true
 fi
-exec /usr/bin/open-warden "$@"
+exec /usr/libexec/warden/open-warden "$@"

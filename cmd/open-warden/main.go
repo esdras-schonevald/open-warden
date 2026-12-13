@@ -1,8 +1,9 @@
-// Command open-warden is a CLI that runs guarded, budgeted agents on top of an
+// Command warden is a CLI that runs guarded, budgeted agents on top of an
 // embedded inference engine, with proactive rate limiting and fallback routing.
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,13 +28,15 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/gateway"
 	"github.com/esdras-schonevald/open-warden/internal/registry"
 	"github.com/esdras-schonevald/open-warden/internal/report"
+	"github.com/esdras-schonevald/open-warden/internal/skills"
 	"github.com/esdras-schonevald/open-warden/internal/state"
 	"github.com/esdras-schonevald/open-warden/internal/ui"
+	"github.com/esdras-schonevald/open-warden/internal/update"
 	"github.com/esdras-schonevald/open-warden/internal/usage"
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
-var version = "0.13.3"
+var version = "0.13.4"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -60,6 +63,8 @@ func run(args []string) int {
 		code = cmdReport(rest)
 	case "context":
 		code = cmdContext(rest)
+	case "skills":
+		code = cmdSkills(rest)
 	case "gc":
 		code = cmdGC(rest)
 	case "validate":
@@ -70,8 +75,10 @@ func run(args []string) int {
 		code = cmdProviders(rest)
 	case "doctor":
 		code = cmdDoctor(rest)
+	case "update":
+		code = cmdUpdate(rest)
 	case "version", "--version", "-v":
-		fmt.Printf("open-warden %s\n", version)
+		fmt.Printf("warden %s\n", version)
 	case "help", "--help", "-h":
 		usageText()
 	default:
@@ -83,22 +90,24 @@ func run(args []string) int {
 }
 
 func usageText() {
-	fmt.Print(`open-warden — guarded agent execution
+	fmt.Print(`warden — guarded agent execution
 
 Usage:
-  open-warden                       Open the interactive interface (TTY)
-  open-warden tui                   Open the interactive interface
-  open-warden run [prompt...]       Run one agent (proactive limits + fallback)
-  open-warden agents [task...]      Run every configured agent in parallel
-  open-warden models [--all]        List available models (alias, context, price)
-  open-warden providers             Show provider credentials status
-  open-warden doctor                Check engine, credentials and state
-  open-warden report                Show token/cost report from run history
-  open-warden context               List compacted tool outputs (side files)
-  open-warden gc                    Prune old side files and engine sessions
-  open-warden validate              Validate configuration and show effective policy
-  open-warden help [command]        Show help
-  open-warden version
+  warden                       Open the interactive interface (TTY)
+  warden tui                   Open the interactive interface
+  warden run [prompt...]       Run one agent (proactive limits + fallback)
+  warden agents [task...]      Run every configured agent in parallel
+  warden models [--all]        List available models (alias, context, price)
+  warden providers             Show provider credentials status
+  warden doctor                Check engine, credentials and state
+  warden update [--check]      Check for and install the latest release
+  warden report                Show token/cost report from run history
+  warden context               List compacted tool outputs (side files)
+  warden skills [list|validate] List or validate SKILL.md files
+  warden gc                    Prune old side files and engine sessions
+  warden validate              Validate configuration and show effective policy
+  warden help [command]        Show help
+  warden version
 
 Interactive flags:
   --keep-session             keep the engine session after exit (default: delete)
@@ -134,14 +143,15 @@ Prompt is taken from arguments, --prompt-file, or stdin (when piped).
 Exit codes: 0 ok, 1 failure, 2 usage, 3 budget reached.
 
 Examples:
-  open-warden models
-  open-warden models --all --json
-  open-warden providers
-  open-warden run -m qwen-coder-30b "Fix the failing tests"
-  open-warden run --base-url https://api.deepseek.com --api-key "$KEY" \
+  warden models
+  warden models --all --json
+  warden providers
+  warden update --check
+  warden run -m qwen-coder-30b "Fix the failing tests"
+  warden run --base-url https://api.deepseek.com --api-key "$KEY" \
     -m deepseek-flash "Fix the failing tests"
-  open-warden agents -c warden.yaml --budget 2.00 "Implement TASK.md"
-  open-warden report -c warden.yaml --last 20
+  warden agents -c warden.yaml --budget 2.00 "Implement TASK.md"
+  warden report -c warden.yaml --last 20
 `)
 }
 
@@ -797,6 +807,133 @@ func loadConfig(path, model string, budget float64) (*config.Config, error) {
 	return cfg, nil
 }
 
+func cmdUpdate(args []string) int {
+	fs := flag.NewFlagSet("update", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fs.Usage = usageText
+	var cfgPath string
+	var checkOnly, assumeYes, asJSON bool
+	fs.StringVar(&cfgPath, "config", "", "configuration file")
+	fs.StringVar(&cfgPath, "c", "", "configuration file")
+	fs.BoolVar(&checkOnly, "check", false, "only check; do not install")
+	fs.BoolVar(&assumeYes, "yes", false, "do not ask for confirmation")
+	fs.BoolVar(&asJSON, "json", false, "JSON output")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(fs.Args()) > 0 {
+		return fail(fmt.Errorf("unexpected argument %q", fs.Args()[0]))
+	}
+
+	cfg, err := loadConfig(cfgPath, "", 0)
+	if err != nil {
+		return fail(err)
+	}
+	checkCtx, checkCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	exe, _ := os.Executable()
+	install := update.Detect(checkCtx, exe)
+	if warning := update.ShadowWarning(); warning != "" {
+		fmt.Fprintln(os.Stderr, "warning:", warning)
+	}
+	info, err := update.Check(checkCtx, version, cfg.StateFile, update.DefaultTTL, true)
+	checkCancel()
+	if err != nil {
+		if info.Latest == "" {
+			return fail(err)
+		}
+		fmt.Fprintf(os.Stderr, "warning: %v (using cached result)\n", err)
+	}
+
+	if asJSON {
+		payload := struct {
+			Current string         `json:"current"`
+			Install update.Install `json:"install"`
+			Info    update.Info    `json:"info"`
+		}{Current: version, Install: install, Info: info}
+		raw, _ := json.MarshalIndent(payload, "", "  ")
+		fmt.Println(string(raw))
+		return 0
+	}
+
+	fmt.Printf("warden %s\n", strings.TrimPrefix(version, "v"))
+	fmt.Printf("install: %s", install.Kind)
+	if install.Path != "" {
+		fmt.Printf(" (%s)", install.Path)
+	}
+	fmt.Println()
+	if info.Latest != "" {
+		fmt.Printf("latest:  %s\n", info.Latest)
+	}
+	if info.Dev {
+		fmt.Println("status:  development build; update check skipped")
+		return 0
+	}
+	if !info.Available {
+		fmt.Println("status:  up to date")
+		return 0
+	}
+	fmt.Println("status:  update available")
+	if checkOnly {
+		printUpdateInstructions(info, install)
+		return 0
+	}
+	if !assumeYes {
+		fmt.Printf("\nUpdate to %s? [y/N] ", info.Latest)
+		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		switch strings.ToLower(strings.TrimSpace(answer)) {
+		case "y", "yes":
+		default:
+			fmt.Println("cancelled")
+			return 0
+		}
+	}
+
+	installCtx, installCancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer installCancel()
+	switch install.Kind {
+	case update.KindAppImage:
+		if err := applyAppImageUpdate(installCtx, info, install.Path); err != nil {
+			return fail(err)
+		}
+		fmt.Println("updated AppImage; restart warden to use the new version")
+		return 0
+	case update.KindRPM:
+		if err := applyRPMUpdate(installCtx, info); err != nil {
+			return fail(err)
+		}
+		fmt.Println("RPM updated; restart warden to use the new version")
+		return 0
+	default:
+		printUpdateInstructions(info, install)
+		return 0
+	}
+}
+
+func printUpdateInstructions(info update.Info, install update.Install) {
+	fmt.Println(update.Instructions(info, install))
+}
+
+func applyAppImageUpdate(ctx context.Context, info update.Info, path string) error {
+	return update.ApplyAppImage(ctx, info, path)
+}
+
+func applyRPMUpdate(ctx context.Context, info update.Info) error {
+	path, cleanup, err := update.PrepareRPM(ctx, info)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	cmd := exec.Command("sudo", "zypper", "--no-gpg-checks", "--non-interactive", "install", path)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("zypper install failed: %w\nmanual: sudo zypper --no-gpg-checks install %s", err, path)
+	}
+	return nil
+}
+
 func cmdReport(args []string) int {
 	fs := flag.NewFlagSet("report", flag.ContinueOnError)
 	fs.Usage = usageText
@@ -941,6 +1078,95 @@ func cmdContext(args []string) int {
 		}
 	}
 	fmt.Printf("\n%d entr(y/ies) in %s\n", len(entries), dir)
+	return 0
+}
+
+func cmdSkills(args []string) int {
+	action := "list"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		action = strings.ToLower(args[0])
+		args = args[1:]
+	}
+	if action != "list" && action != "validate" {
+		return fail(fmt.Errorf("usage: warden skills [list|validate]"))
+	}
+
+	fs := flag.NewFlagSet("skills", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fs.Usage = usageText
+	var cfgPath, workdir string
+	var asJSON bool
+	fs.StringVar(&cfgPath, "config", "", "configuration file")
+	fs.StringVar(&cfgPath, "c", "", "configuration file")
+	fs.StringVar(&workdir, "workdir", "", "working directory")
+	fs.StringVar(&workdir, "w", "", "working directory")
+	fs.BoolVar(&asJSON, "json", false, "JSON output")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(fs.Args()) > 0 {
+		return fail(fmt.Errorf("unexpected argument %q", fs.Args()[0]))
+	}
+
+	cfg, err := loadConfig(cfgPath, "", 0)
+	if err != nil {
+		return fail(err)
+	}
+	if workdir == "" {
+		workdir = "."
+	}
+	roots, err := skills.Resolve(workdir, cfg.Skills.Paths)
+	if err != nil {
+		return fail(err)
+	}
+	res := skills.Discover(roots)
+
+	if asJSON {
+		raw, _ := json.MarshalIndent(res, "", "  ")
+		fmt.Println(string(raw))
+		if action == "validate" && len(res.Warnings) > 0 {
+			return 1
+		}
+		return 0
+	}
+
+	if action == "validate" {
+		if len(res.Warnings) > 0 {
+			for _, warning := range res.Warnings {
+				fmt.Fprintf(os.Stderr, "warning: %s\n", warning)
+			}
+			return 1
+		}
+		fmt.Printf("skills: ok (%d)\n", len(res.Skills))
+		return 0
+	}
+
+	if len(res.Roots) == 0 {
+		fmt.Println("skills: no roots found (add .warden/skills/<name>/SKILL.md)")
+		return 0
+	}
+	fmt.Printf("roots: %s\n", strings.Join(res.Roots, ", "))
+	if len(res.Skills) == 0 {
+		fmt.Println("skills: none found")
+	} else {
+		fmt.Printf("skills: %d\n", len(res.Skills))
+		for _, s := range res.Skills {
+			mode := "autoinvoke"
+			switch {
+			case s.Description == "":
+				mode = "no-desc"
+			case !s.AutoInvoke:
+				mode = "user-only"
+			}
+			fmt.Printf("  %-20s %-10s %s\n", s.Name, mode, cutText(s.Description, 70))
+		}
+	}
+	for _, warning := range res.Warnings {
+		fmt.Fprintf(os.Stderr, "warning: %s\n", warning)
+	}
 	return 0
 }
 
@@ -1364,10 +1590,12 @@ func cmdDoctor(args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	fs.Usage = usageText
-	var cfgPath string
+	var cfgPath, workdir string
 	var asJSON bool
 	fs.StringVar(&cfgPath, "config", "", "configuration file")
 	fs.StringVar(&cfgPath, "c", "", "configuration file")
+	fs.StringVar(&workdir, "workdir", "", "working directory")
+	fs.StringVar(&workdir, "w", "", "working directory")
 	fs.BoolVar(&asJSON, "json", false, "JSON output")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -1411,8 +1639,25 @@ func cmdDoctor(args []string) int {
 			if engine.CompareVersions(version, engine.MinCodeMode) < 0 {
 				detail += " (Code Mode requires >= " + engine.MinCodeMode + ")"
 			}
+			if engine.CompareVersions(version, engine.MinSkills) < 0 {
+				detail += " (skills require >= " + engine.MinSkills + ")"
+			}
 			add("engine-version", estatus, detail)
 		}
+	}
+
+	updateCtx, updateCancel := context.WithTimeout(context.Background(), 8*time.Second)
+	info, updateErr := update.Check(updateCtx, version, cfg.StateFile, update.DefaultTTL, false)
+	updateCancel()
+	switch {
+	case updateErr != nil && info.Latest == "":
+		add("update", "warn", "check failed: "+updateErr.Error())
+	case info.Dev:
+		add("update", "ok", "development build; update check skipped")
+	case info.Available:
+		add("update", "warn", info.Latest+" available; run `warden update`")
+	default:
+		add("update", "ok", "up to date")
 	}
 
 	dir := filepath.Dir(cfg.StateFile)
@@ -1427,6 +1672,22 @@ func cmdDoctor(args []string) int {
 			os.Remove(f.Name())
 			add("state", "ok", cfg.StateFile)
 		}
+	}
+
+	if workdir == "" {
+		workdir = "."
+	}
+	if roots, err := skills.Resolve(workdir, cfg.Skills.Paths); err != nil {
+		add("skills", "fail", err.Error())
+	} else {
+		res := skills.Discover(roots)
+		status := "ok"
+		detail := fmt.Sprintf("%d skill(s) in %d root(s)", len(res.Skills), len(res.Roots))
+		if len(res.Warnings) > 0 {
+			status = "warn"
+			detail += fmt.Sprintf(", %d warning(s)", len(res.Warnings))
+		}
+		add("skills", status, detail)
 	}
 
 	ctxDir := economy.ContextDir(cfg.StateFile)

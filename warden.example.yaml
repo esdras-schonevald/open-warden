@@ -33,7 +33,9 @@ fallbacks:
   - glm-5.3-flash
   - deepseek-flash
 
-# Hard cost ceiling per run, in USD. 0 disables the ceiling.
+# Hard cost ceiling per run, in USD. 0 disables the ceiling for one-shot
+# runs; the TUI uses the provider balance when available, or US$ 2.00 when
+# neither a budget nor a balance is available.
 budget: 2.00
 
 fallback:
@@ -51,6 +53,14 @@ prompt:
     reviewer:
       prompt_file: prompts/reviewer.md
       workdir: /workspace
+
+# Native progressive-disclosure skills. Warden also discovers
+# <workdir>/.warden/skills and <config>/open-warden/skills automatically.
+# Each <root>/<name>/SKILL.md is cataloged by name+description; the body is
+# loaded only when the model invokes the skill.
+# skills:
+#   paths:
+#     - ./team-skills
 
 # Subagent model policy. The delegation policy itself is fixed by the
 # application and is not configurable.

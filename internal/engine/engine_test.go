@@ -271,6 +271,32 @@ func TestPrepareConfigCodeMode(t *testing.T) {
 	}
 }
 
+func TestPrepareConfigSkills(t *testing.T) {
+	env, cleanup, err := PrepareConfig(ConfigOptions{Skills: []string{"/skills/a", "/skills/b"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if len(env) != 1 {
+		t.Fatalf("env = %v", env)
+	}
+	raw, err := os.ReadFile(strings.TrimPrefix(env[0], "OPENCODE_CONFIG="))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Skills struct {
+			Paths []string `json:"paths"`
+		} `json:"skills"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Skills.Paths) != 2 || cfg.Skills.Paths[0] != "/skills/a" {
+		t.Fatalf("skills paths = %v", cfg.Skills.Paths)
+	}
+}
+
 func TestPrepareConfigMCP(t *testing.T) {
 	env, cleanup, err := PrepareConfig(ConfigOptions{
 		MCP: map[string]any{

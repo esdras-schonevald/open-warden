@@ -13,7 +13,7 @@ the user.
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ open-warden (CLI)                                        │
+│ warden (CLI)                                              │
 │                                                          │
 │  prompts ──► admission ──► run ──► fallback chain         │
 │  (global +   (RPM/TPM/     │        (rate_limit/quota/    │
@@ -61,6 +61,21 @@ the user.
 15. Native proxy-side input compaction: ANSI stripping, lossless JSON
     minification, command-aware tool-output summaries and reversible side
     files, with compression metrics in reports and the TUI.
+16. The TUI renders completed assistant blocks as Markdown (headings, lists,
+    tables and syntax-highlighted code) while keeping the raw text for copy and
+    streaming.
+17. Progressive-disclosure skills: only name and description stay in the
+    catalog; the body is loaded on demand. `warden skills list|validate`
+    and TUI `/skills` make the catalog visible.
+18. `warden update` checks the latest GitHub release, shows the right command
+    for the installed format and upgrades RPM/AppImage installations.
+19. The TUI can display the provider balance when the provider exposes it;
+    the balance becomes the session ceiling when no budget is set or when it
+    is lower than the configured budget. Otherwise the default session budget
+    is US$ 2.00.
+20. Tool calls are collapsed to one line by default and reasoning is hidden;
+    `Ctrl+O` or `/details` expands both. Scrolling up shows a clickable
+    “jump to latest” bar.
 
 ## Project docs
 
@@ -78,9 +93,9 @@ the user.
 Download `Warden-<version>-x86_64.AppImage` from the GitHub release, then:
 
 ```bash
-chmod +x Warden-0.13.3-x86_64.AppImage
+chmod +x Warden-0.13.4-x86_64.AppImage
 mkdir -p ~/.local/bin
-mv Warden-0.13.3-x86_64.AppImage ~/.local/bin/warden
+mv Warden-0.13.4-x86_64.AppImage ~/.local/bin/warden
 
 warden tui -m deepseek-flash --budget 2.00
 warden run -m deepseek-flash "Fix the failing tests"
@@ -102,8 +117,8 @@ and use `bin/warden`); it has no FUSE dependency.
 The GitHub release also carries an RPM (same payload as the tarball):
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.13.3/warden-0.13.3-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.13.3-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.13.4/warden-0.13.4-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.13.4-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 
@@ -123,8 +138,8 @@ The OBS recipe repackages the portable tarball; OBS signs the RPM.
 For a local repository (no OBS account), build the RPM and run the helper:
 
 ```bash
-./packaging/build-rpm.sh 0.13.3 2.5.1
-./packaging/local-repo.sh 0.13.3
+./packaging/build-rpm.sh 0.13.4 2.5.1
+./packaging/local-repo.sh 0.13.4
 sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
 sudo zypper refresh
 sudo zypper install warden
@@ -132,6 +147,31 @@ sudo zypper install warden
 
 The local repo sets `gpgcheck=0` because the RPM is unsigned; OBS packages are
 signed.
+
+## Updating
+
+`warden` checks the latest GitHub release in the background (TUI) or on
+`doctor`, with a 24-hour cache. The explicit commands are:
+
+```bash
+warden update --check   # show current/latest and the install method
+warden update           # download, verify and install (asks for confirmation)
+warden update --yes     # no confirmation prompt
+```
+
+RPM installations download and verify the release RPM, then run
+`sudo zypper --no-gpg-checks install`; OBS users can also keep using
+`sudo zypper refresh && sudo zypper update warden`. AppImage installations
+replace the running AppImage atomically and ask for a restart. Manual tarball
+and Docker installs get the exact commands/URLs instead of an automatic
+replacement.
+
+> `sudo zypper dup warden` is **not** the right command: `dup` upgrades the
+> distribution. Use `zypper update warden` or `warden update`.
+
+If `open-warden` and `warden` point to different files, `warden update` warns
+about the shadowed binary. Remove the older one (for example
+`~/.local/bin/open-warden`) so only the installed `warden` is used.
 
 ## Quick start with Docker
 
@@ -178,9 +218,9 @@ docker run --rm esdrasschonevald/open-warden:latest providers
 ## Local build
 
 ```bash
-make build          # dist/open-warden
+make build          # dist/warden
 make test           # unit + integration tests
-./dist/open-warden run -c warden.yaml "your task"
+./dist/warden run -c warden.yaml "your task"
 ```
 
 ## Engine compatibility
@@ -188,28 +228,30 @@ make test           # unit + integration tests
 The Docker image pins engine **2.5.1**. Unit tests stay hermetic; the
 `engine-contract` workflow runs the one-shot and serve/SSE integration tests
 against **2.0.29** (the previous pin) and **2.5.1** (the current pin).
-`open-warden doctor` reports the engine version and whether it is new enough for
+`warden doctor` reports the engine version and whether it is new enough for
 the interactive interface (≥ 2.0.29) and image generation (≥ 2.2.2).
 
 ## CLI
 
 ```
-open-warden                     Open the interactive interface (TTY)
-open-warden tui                 Open the interactive interface
-open-warden run [prompt...]     Run one agent
-open-warden agents [task...]    Run every configured agent in parallel
-open-warden models              List available models (alias, context, price)
-open-warden providers           Show provider credential status
-open-warden doctor              Check engine, credentials and state
-open-warden report              Show usage history
-open-warden context             List compacted tool outputs (side files)
-open-warden gc                  Prune old side files and engine sessions
-open-warden validate            Validate config and print effective policy
-open-warden help [command]      Show help
-open-warden version
+warden                     Open the interactive interface (TTY)
+warden tui                 Open the interactive interface
+warden run [prompt...]     Run one agent
+warden agents [task...]    Run every configured agent in parallel
+warden models              List available models (alias, context, price)
+warden providers           Show provider credential status
+warden doctor              Check engine, credentials and state
+warden update [--check]    Check for and install the latest release
+warden report              Show usage history
+warden context             List compacted tool outputs (side files)
+warden skills [list|validate] List or validate SKILL.md files
+warden gc                  Prune old side files and engine sessions
+warden validate            Validate config and print effective policy
+warden help [command]      Show help
+warden version
 ```
 
-Every command supports `--help` (for example `open-warden run --help`).
+Every command supports `--help` (for example `warden run --help`).
 
 Common flags for `run` / `agents`:
 
@@ -252,9 +294,9 @@ composed result, so intermediate tool outputs never inflate the model context.
 This is the same idea as programmatic tool calling / Code Mode.
 
 ```bash
-open-warden run --codemode full -m deepseek-flash "Triagem de logs e resumo"
-open-warden tui --codemode repl -m deepseek-flash
-open-warden tui --no-codemode            # TUI defaults to full
+warden run --codemode full -m deepseek-flash "Triagem de logs e resumo"
+warden tui --codemode repl -m deepseek-flash
+warden tui --no-codemode            # TUI defaults to full
 ```
 
 | Mode | Engine flags | Use |
@@ -271,7 +313,7 @@ economy:
   codemode: full   # off | full | repl
 ```
 
-Code Mode requires engine ≥ 2.5.1; `open-warden doctor` reports the engine
+Code Mode requires engine ≥ 2.5.1; `warden doctor` reports the engine
 version and the minimum. The system prompt/tool catalog is larger than the
 direct-tools prompt, so use `off` for simple one-shot tasks. A synthetic
 benchmark with five 5 KB tool outputs showed **~80% fewer request bytes** with
@@ -319,16 +361,72 @@ mcp:
 - Warden does not install or sandbox MCP servers. Playwright/Cypress/Node/
   Chromium are the user's responsibility (a separate image or sidecar is fine).
 
+## Skills
+
+Skills are optional instructions loaded **on demand**. Warden exposes the
+engine's native `SKILL.md` discovery: the catalog carries only each skill's
+name and description, and the body enters the context only when the model
+invokes it. This keeps the base prompt small while still letting the agent
+follow specialised procedures for a step such as editing code or reviewing a
+change.
+
+Warden discovers skills in:
+
+- `<workdir>/.warden/skills`
+- `$XDG_CONFIG_HOME/open-warden/skills` (usually `~/.config/open-warden/skills`)
+- every directory listed in `skills.paths`
+
+A skill is a directory with a `SKILL.md` (or a top-level `<name>.md`).
+Register extra roots in `warden.yaml`:
+
+```yaml
+skills:
+  paths:
+    - ./team-skills
+```
+
+Example `team-skills/go-edit/SKILL.md`:
+
+```markdown
+---
+name: go-edit
+description: Use when about to edit Go code, before changing files.
+---
+# Editing Go
+
+- Read the surrounding package and tests first.
+- Keep the diff minimal; run `go test ./...` before finishing.
+```
+
+- The description is the trigger. Write it as "Use when ..." so the model can
+  decide when the step applies.
+- Set `disable-model-invocation: true` in the frontmatter to hide a skill from
+  the model and keep it user-invoked only.
+- Skills loaded once remain in the session history until compaction; the
+  savings come from not sending every body up front.
+- `warden skills list` shows the catalog and roots; `warden skills
+  validate` fails on malformed names, unterminated frontmatter or other
+  warnings. Both accept `--workdir` and `--json`.
+- In the TUI, `/skills` shows the same catalog.
+- Native skills require engine `>= 2.5.1`; `warden doctor` reports it.
+  Treat a skill like code: only load directories you trust, because its body
+  can instruct the agent to run commands.
+- The engine also auto-discovers its own native directories (for example
+  `.opencode/skills`, `~/.config/opencode/skills` and `.claude/skills`). Those
+  skills work even though `warden skills list` only reports the roots
+  above.
+
 ## Interactive mode
 
-`open-warden` (or `open-warden tui`) opens a full-screen interface. It is an
+`warden` (or `warden tui`) opens a full-screen interface. It is an
 **additive** mode: one-shot `run`/`agents` behavior is unchanged.
 
 - **Full screen** with a multi-line prompt (`Enter` sends; `Ctrl+J`,
   `Alt+Enter` or `Shift+Enter` when the terminal reports it adds a line).
 - **Auto-follow transcript**: new output stays pinned to the bottom; scroll up
   with `PgUp`/`PgDn`, `Ctrl+U`/`Ctrl+D`, `Shift+Up`/`Shift+Down`, the mouse
-  wheel or `Home`/`End`, and `End` returns to the latest message.
+  wheel or `Home`/`End`. While scrolled up, the status line shows a clickable
+  `↓ jump to latest · N lines below` bar; `End` also returns and re-pins.
 - **Plan and agent modes**: `Shift+Tab` toggles them, and `/plan` or `/agent`
   selects one explicitly. Plan mode uses the engine's planning agent, which
   denies file edits; agent mode allows them.
@@ -336,19 +434,27 @@ mcp:
   (input/output/reasoning/cache/total), requests, per-model cost, proactive
   rate-limit windows, gateway counters, the active economy/compaction mode and
   input-compaction savings by tool (bytes and estimated tokens).
-- **Streaming** assistant text, reasoning, tool cards and fallback notices.
-- **Session budget**: `--budget` is enforced across the session; `Esc` interrupts
-  the current turn.
+- **Streaming** assistant text and fallback notices. Tool calls are collapsed
+  to one line (`⚙ shell · ok`) and reasoning is hidden by default; `Ctrl+O` or
+  `/details` expands both.
+- **Session budget**: `--budget` is enforced across the session; when it is not
+  set, the provider balance is used when available, otherwise the default is
+  US$ 2.00. `/balance` refreshes the reading and `/budget` changes the limit.
+  Balance lookup is best-effort: DeepSeek and OpenRouter expose endpoints;
+  SiliconFlow's legacy `user/info` currently returns HTTP 410, so the default
+  budget applies there. `Esc` interrupts the current turn.
+- **Updates**: the header shows `↑ vX.Y.Z` when a newer release exists; `/update`
+  downloads and installs it through the detected package format.
 - **Ephemeral by default**: the engine session is deleted on exit. Use
   `--keep-session` to keep it.
-- **ASCII logo** and the open-warden version. Hide the logo with `--no-logo`.
+- **ASCII logo** and the warden version. Hide the logo with `--no-logo`.
 - **Code Mode on by default** (`full`); disable with `--no-codemode` or
   `--codemode off`.
 
 ```bash
-open-warden tui -c warden.yaml -m qwen-coder-30b --budget 2.00
+warden tui -c warden.yaml -m qwen-coder-30b --budget 2.00
 # or, on a TTY:
-open-warden
+warden
 ```
 
 With Docker, the interface needs a TTY:
@@ -389,7 +495,7 @@ Commands inside the interface: `/model <alias>`, `/budget <usd>`, `/cost`,
 ### Discover models
 
 ```bash
-open-warden models
+warden models
 ```
 
 No configuration file is needed. By default this lists models whose provider
@@ -408,13 +514,13 @@ price**. Models, providers, prices and limits are built into the application;
 they cannot be overridden by configuration. The underlying engine model id and
 fallback chain stay internal.
 
-`open-warden models --json` returns the same fields for a UI, and
-`open-warden models qwen-coder-30b` shows one entry.
+`warden models --json` returns the same fields for a UI, and
+`warden models qwen-coder-30b` shows one entry.
 
 ### Run with an alias
 
 ```bash
-open-warden run -c warden.yaml -m qwen-coder-30b --budget 2.00 \
+warden run -c warden.yaml -m qwen-coder-30b --budget 2.00 \
   "Fix the failing tests"
 ```
 
@@ -430,13 +536,13 @@ The engine's native image tool is off by default. Attach an image model to a
 run or to the interactive session:
 
 ```bash
-open-warden run -m qwen-coder-30b --image-model z-image-turbo "Draw a lighthouse"
-open-warden tui -m qwen-coder-30b --image-model z-image-turbo
+warden run -m qwen-coder-30b --image-model z-image-turbo "Draw a lighthouse"
+warden tui -m qwen-coder-30b --image-model z-image-turbo
 ```
 
 The default alias is `z-image-turbo`, which maps to
 `siliconflow/Tongyi-MAI/Z-Image-Turbo` (text input, image output,
-**US$ 0.005/image**). It is listed by `open-warden models` under `IMAGE MODELS`.
+**US$ 0.005/image**). It is listed by `warden models` under `IMAGE MODELS`.
 The image provider is a separate internal provider routed through the gateway,
 so injecting the image model never replaces SiliconFlow's chat models.
 
@@ -454,7 +560,7 @@ remain authoritative.
 ### One-off endpoint without config
 
 ```bash
-open-warden run \
+warden run \
   --base-url https://api.deepseek.com \
   --api-key "$DEEPSEEK_API_KEY" \
   -m deepseek-flash \
@@ -469,13 +575,13 @@ key out of shell history.
 ### Run every configured agent in parallel
 
 ```bash
-open-warden agents -c warden.yaml "Implement the feature described in TASK.md"
+warden agents -c warden.yaml "Implement the feature described in TASK.md"
 ```
 
 ### Check providers and credentials
 
 ```bash
-open-warden providers
+warden providers
 ```
 
 No configuration file is needed.
@@ -486,18 +592,18 @@ deepseek     https://api.deepseek.com              DEEPSEEK_API_KEY           co
 siliconflow  https://api.siliconflow.com/v1        SILICONFLOW_API_KEY        configured
 ```
 
-The command never prints key values. Use `open-warden doctor` to check the
+The command never prints key values. Use `warden doctor` to check the
 engine, state directory, gateway and model catalog as well:
 
 ```bash
-open-warden doctor -c warden.yaml
+warden doctor -c warden.yaml
 ```
 
 ### Reports
 
 ```bash
-open-warden report -c warden.yaml --last 20
-open-warden report -c warden.yaml --json
+warden report -c warden.yaml --last 20
+warden report -c warden.yaml --json
 ```
 
 ### Docker with an env file or secret
@@ -577,6 +683,10 @@ prompt:
       prompt_file: prompts/builder.md
       workdir: /workspace
 
+skills:
+  paths:
+    - ./team-skills
+
 run:
   timeout: 30m
   poll_interval: 2s
@@ -585,7 +695,7 @@ run:
 
 See [`warden.example.yaml`](warden.example.yaml) for the complete reference.
 
-Provider credentials come from the environment. `open-warden providers` shows
+Provider credentials come from the environment. `warden providers` shows
 the expected variables and which ones are configured.
 
 ## Built-in registry
@@ -609,8 +719,8 @@ map to the engine's own provider; that name never appears in `models`,
 working), with an optional variant suffix.
 
 Every model has application-defined context, price and rate limits. The
-list is deliberately curated; use `open-warden models --all` to see everything
-and `open-warden models --json` for machine consumption.
+list is deliberately curated; use `warden models --all` to see everything
+and `warden models --json` for machine consumption.
 
 ## Token economy
 
@@ -679,21 +789,21 @@ economy:
 Inspect the stored side files with:
 
 ```bash
-open-warden context --last 20
-open-warden context --json
+warden context --last 20
+warden context --json
 ```
 
 ### Retention and cleanup
 
 ```bash
-open-warden gc --older-than 7d --dry-run   # preview
-open-warden gc --older-than 7d             # side files + engine sessions
-open-warden gc --older-than 30d --no-sessions
+warden gc --older-than 7d --dry-run   # preview
+warden gc --older-than 7d             # side files + engine sessions
+warden gc --older-than 30d --no-sessions
 ```
 
 `gc` prunes side files and their index entries, then deletes engine sessions
 older than the cutoff through the engine CLI. Use `--no-context` or
-`--no-sessions` to scope it, and `--json` for machine output. `open-warden
+`--no-sessions` to scope it, and `--json` for machine output. `warden
 doctor` reports the context store size/file count, the engine DB size and the
 session count. The TUI keeps its transcript in memory and bounds it between
 turns; interactive engine sessions are deleted on exit by default.
@@ -744,10 +854,10 @@ report records `context_window`, `context_trimmed_messages`,
 `context_trimmed_tokens` and `context_effective_output`.
 
 ```bash
-open-warden run --economy aggressive "Task"
-open-warden run --no-economy "Task"
-open-warden run --economy balanced --subagents-model qwen3-30b "Task"
-open-warden run --economy relaxed --context-window 128K --max-output 32K "Task"
+warden run --economy aggressive "Task"
+warden run --no-economy "Task"
+warden run --economy balanced --subagents-model qwen3-30b "Task"
+warden run --economy relaxed --context-window 128K --max-output 32K "Task"
 ```
 
 `off` disables only warden's economy policy. The engine's own defaults and any
@@ -816,7 +926,7 @@ Prompts are composed in this order:
 2. `prompt.agents.<name>.prompt` / `prompt_file` — per agent;
 3. the task prompt (CLI/stdin).
 
-`open-warden agents` runs every agent in `prompt.agents` concurrently, capped by
+`warden agents` runs every agent in `prompt.agents` concurrently, capped by
 `max_parallel`. All agents share one limiter, so the combined traffic respects
 the configured windows.
 
@@ -843,7 +953,7 @@ duration: 84.2s
 
 Subagent consumption is collected by walking the session tree, so delegated
 work is never invisible. History is persisted in the state file and available
-via `open-warden report` (or `report --json`).
+via `warden report` (or `report --json`).
 
 `--report-file <path>` writes the same report as JSON while keeping normal text
 streaming on stdout. This is the integration path for external orchestration
@@ -868,7 +978,7 @@ Any scheduler that used to spawn a raw agent CLI can shell out to warden and
 consume machine-readable results:
 
 ```bash
-open-warden run \
+warden run \
   -c /workspace/warden.yaml \
   --agent coder \
   --workdir /workspace/.worktrees/coder \
@@ -891,7 +1001,7 @@ through the state volume, and no engine details to scrape.
 - Keys are read from the environment. `warden.yaml` never contains key values.
 - `--api-key`, `--api-key-file` and `WARDEN_API_KEY` override the credential
   for a single run; they are never written to disk.
-- `open-warden providers` shows which variables are configured without
+- `warden providers` shows which variables are configured without
   revealing them.
 - `<ENV>_FILE` is supported for Docker/Kubernetes secrets (for example
   `SILICONFLOW_API_KEY_FILE=/run/secrets/siliconflow`).

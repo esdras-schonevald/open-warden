@@ -23,12 +23,12 @@ TARBALL="$DIST/Warden-${VERSION}-${ARCH}.tar.gz"
 
 mkdir -p "$TMP" "$DIST"
 rm -rf "$APPDIR"
-mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib/warden"
+mkdir -p "$APPDIR/usr/libexec/warden" "$APPDIR/usr/lib/warden"
 
-echo "==> building open-warden $VERSION"
+echo "==> building warden $VERSION"
 CGO_ENABLED=0 go -C "$ROOT" build -trimpath \
   -ldflags "-s -w -X main.version=$VERSION" \
-  -o "$APPDIR/usr/bin/open-warden" ./cmd/open-warden
+  -o "$APPDIR/usr/libexec/warden/open-warden" ./cmd/open-warden
 
 ENGINE_TGZ="$TMP/cli-linux-${ENGINE_ARCH}-${ENGINE_VERSION}.tgz"
 if [ ! -f "$ENGINE_TGZ" ]; then
@@ -50,7 +50,7 @@ cp "$ROOT/LICENSE" "$APPDIR/LICENSE"
 STAGE="$TMP/Warden-${VERSION}-${ARCH}"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/bin" "$STAGE/libexec/warden"
-cp "$APPDIR/usr/bin/open-warden" "$STAGE/bin/open-warden"
+cp "$APPDIR/usr/libexec/warden/open-warden" "$STAGE/libexec/warden/open-warden"
 cp "$APPDIR/usr/lib/warden/opencode" "$STAGE/libexec/warden/opencode"
 cp "$ROOT/README.md" "$STAGE/README.md"
 cp "$ROOT/LICENSE" "$STAGE/LICENSE"
@@ -64,7 +64,7 @@ if [ -z "${OPENCODE_DB:-}" ]; then
   export OPENCODE_DB
   mkdir -p "$(dirname "$OPENCODE_DB")" 2>/dev/null || true
 fi
-exec "$HERE/bin/open-warden" "$@"
+exec "$HERE/libexec/warden/open-warden" "$@"
 WRAP
 chmod 0755 "$STAGE/bin/warden"
 tar -C "$TMP" -czf "$TARBALL" "Warden-${VERSION}-${ARCH}"
