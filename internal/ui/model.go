@@ -61,6 +61,10 @@ type commandDoneMsg struct {
 	err  error
 }
 type eventMsg struct{ ev warden.SessionEvent }
+type agentModeMsg struct {
+	mode string
+	err  error
+}
 type tickMsg struct{}
 
 // maxTranscriptMessages bounds the in-memory transcript between turns. The
@@ -93,6 +97,12 @@ type Model struct {
 	assistantIdx int
 	reasoningIdx int
 	toolIdx      map[string]int
+
+	// follow keeps the transcript pinned to the newest content. It is cleared
+	// only when the user scrolls up explicitly and restored by End or by
+	// sending a new turn/command.
+	follow    bool
+	agentMode string
 
 	session   *warden.Session
 	starting  bool
@@ -138,7 +148,10 @@ func Run(ctx context.Context, opts Options) error {
 	ta.SetHeight(5)
 	ta.MaxHeight = 10
 	ta.Focus()
-	ta.KeyMap.InsertNewline.SetKeys("ctrl+j")
+	// Ctrl+J is the reliable terminal newline (LF). Alt+Enter and Shift+Enter
+	// are accepted too when the terminal reports them; plain Enter sends.
+	ta.KeyMap.InsertNewline.SetKeys("ctrl+j", "alt+enter", "shift+enter")
+	opts.Warden.AgentMode = "agent"
 
 	m := &Model{
 		opts:         opts,
@@ -149,6 +162,8 @@ func Run(ctx context.Context, opts Options) error {
 		toolIdx:      map[string]int{},
 		status:       "idle",
 		showSidebar:  true,
+		follow:       true,
+		agentMode:    "agent",
 	}
 	// Fallback size: script/PTY harnesses sometimes do not report a window
 	// size. A real WindowSizeMsg overrides this immediately.
@@ -160,7 +175,7 @@ func Run(ctx context.Context, opts Options) error {
 			defer f.Close()
 		}
 	}
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(runCtx))
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(runCtx))
 	final, err := p.Run()
 	if fm, ok := final.(*Model); ok {
 		fm.close()
@@ -216,6 +231,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyMsg:
 		return m.handleKey(msg)
+	case tea.MouseMsg:
+		var cmd tea.Cmd
+		m.vp, cmd = m.vp.Update(msg)
+		m.follow = m.vp.AtBottom()
+		return m, cmd
+	case agentModeMsg:
+		if msg.err != nil {
+			m.addError("mode switch: " + msg.err.Error())
+			return m, nil
+		}
+		m.agentMode = msg.mode
+		m.opts.Warden.AgentMode = msg.mode
+		m.addNotice(agentModeNotice(msg.mode))
+		return m, nil
 	case sessionStartedMsg:
 		m.starting = false
 		if msg.err != nil {
@@ -294,8 +323,11 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.messages = nil
 		m.assistantIdx, m.reasoningIdx = -1, -1
 		m.toolIdx = map[string]int{}
+		m.follow = true
 		m.render()
 		return m, nil
+	case "shift+tab":
+		return m, m.requestAgentMode(nextAgentMode(m.agentMode))
 	case "ctrl+r":
 		if m.canRetry && m.session != nil && !m.streaming {
 			m.streaming = true
@@ -309,15 +341,77 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, m.submit()
-	case "pgup", "pgdown", "home", "end":
+	case "home":
+		m.vp.GotoTop()
+		m.follow = m.vp.AtBottom()
+		return m, nil
+	case "end":
+		m.vp.GotoBottom()
+		m.follow = true
+		return m, nil
+	case "pgup", "pgdown", "ctrl+u", "ctrl+d":
 		var cmd tea.Cmd
 		m.vp, cmd = m.vp.Update(msg)
+		m.follow = m.vp.AtBottom()
 		return m, cmd
+	case "shift+up":
+		m.vp.ScrollUp(1)
+		m.follow = m.vp.AtBottom()
+		return m, nil
+	case "shift+down":
+		m.vp.ScrollDown(1)
+		m.follow = m.vp.AtBottom()
+		return m, nil
 	default:
 		var cmd tea.Cmd
 		m.ta, cmd = m.ta.Update(msg)
 		m.resizeInput()
 		return m, cmd
+	}
+}
+
+func nextAgentMode(mode string) string {
+	if mode == "plan" {
+		return "agent"
+	}
+	return "plan"
+}
+
+func agentModeNotice(mode string) string {
+	if mode == "plan" {
+		return "plan mode: file edits are denied · /agent or shift+tab to allow"
+	}
+	return "agent mode: file edits are allowed"
+}
+
+// requestAgentMode switches the engine's primary agent. Without a live session
+// the choice is stored for the next session; with a session the switch is sent
+// to the engine and confirmed asynchronously.
+func (m *Model) requestAgentMode(mode string) tea.Cmd {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode == "build" {
+		mode = "agent"
+	}
+	if mode != "plan" && mode != "agent" {
+		m.addError("mode must be plan or agent")
+		return nil
+	}
+	if mode == m.agentMode {
+		m.addNotice("mode is already " + mode)
+		return nil
+	}
+	if m.session == nil {
+		m.agentMode = mode
+		m.opts.Warden.AgentMode = mode
+		m.addNotice(agentModeNotice(mode))
+		return nil
+	}
+	if m.streaming || m.starting {
+		m.addNotice("mode changes apply after the current turn")
+		return nil
+	}
+	return func() tea.Msg {
+		return agentModeMsg{mode: mode, err: m.session.SetAgentMode(m.opts.Context, mode)}
 	}
 }
 
@@ -335,6 +429,8 @@ func (m *Model) submit() tea.Cmd {
 	m.messages = append(m.messages, message{role: roleUser, text: text})
 	m.assistantIdx, m.reasoningIdx = -1, -1
 	m.canRetry = false
+	m.follow = true
+	m.opts.Warden.AgentMode = m.agentMode
 	m.resizeInput()
 	m.render()
 	m.dbg("submit %q session=%v", text, m.session != nil)
@@ -365,13 +461,29 @@ func (m *Model) command(line string) tea.Cmd {
 	fields := strings.Fields(line)
 	cmd := strings.ToLower(fields[0])
 	arg := strings.TrimSpace(strings.TrimPrefix(line, fields[0]))
+	m.follow = true
 	switch cmd {
 	case "/quit", "/q", "/exit":
 		m.quitting = true
 		return tea.Quit
 	case "/help", "/?":
-		m.addNotice("commands: /model <alias> · /budget <usd> · /cost · /context · /clear · /new · /quit")
+		m.addNotice(strings.Join([]string{
+			"commands: /model <alias> · /budget <usd> · /cost · /context · /clear · /new · /quit",
+			"modes: /plan (edits denied) · /agent (edits allowed) · shift+tab toggles",
+			"scroll: pgup/pgdown · ctrl+u/ctrl+d half page · shift+up/down line · home/end · mouse wheel",
+			"input: enter sends · ctrl+j / alt+enter newline (shift+enter when the terminal reports it)",
+		}, "\n"))
 		return nil
+	case "/plan":
+		return m.requestAgentMode("plan")
+	case "/agent", "/build":
+		return m.requestAgentMode("agent")
+	case "/mode":
+		if arg == "" {
+			m.addNotice("mode: " + m.agentMode)
+			return nil
+		}
+		return m.requestAgentMode(arg)
 	case "/context":
 		dir := economy.ContextDir(m.opts.Cfg.StateFile)
 		entries, err := economy.LastEntries(dir, 8)

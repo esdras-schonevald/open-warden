@@ -34,6 +34,9 @@ type Options struct {
 	Workdir  string
 	JSON     bool
 	Quiet    bool
+	// AgentMode selects the engine's primary agent in interactive sessions:
+	// "agent" (default, edits allowed) or "plan" (edits denied).
+	AgentMode string
 	// KeepSession keeps the engine session after an interactive session ends.
 	// One-shot runs ignore it.
 	KeepSession bool

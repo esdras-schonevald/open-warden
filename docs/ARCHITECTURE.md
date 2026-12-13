@@ -131,7 +131,7 @@ Input compaction (0.9.1) runs in the **gateway**, before the provider request:
    for recall.
 4. Record bytes before/after and estimated tokens saved in gateway stats and the
    run report, broken down **by tool/category** (`shell`, `read`, `web`,
-   `subagent`, MCP tool names); the TUI shows COMPRESSION and BY TOOL sections.
+   `subagent`, MCP tool names); the TUI shows savings in the ECONOMY and BY TOOL sections.
 
 Compaction is deterministic so repeated requests keep a stable prefix. Modes are
 `off`, `lossless`, `balanced` (default for economy modes) and `aggressive`.

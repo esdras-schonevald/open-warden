@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/viewport"
+	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/esdras-schonevald/open-warden/internal/config"
 	"github.com/esdras-schonevald/open-warden/internal/economy"
@@ -21,7 +22,7 @@ func testModel(t *testing.T) *Model {
 	m := &Model{
 		opts: Options{
 			Cfg:     &config.Config{Model: "qwen-coder-30b"},
-			Version: "0.12.2",
+			Version: "0.13.1",
 			Logo:    true,
 			Warden:  warden.Options{Workdir: "/workspace"},
 		},
@@ -35,6 +36,8 @@ func testModel(t *testing.T) *Model {
 		toolIdx:      map[string]int{},
 		status:       "idle",
 		showSidebar:  true,
+		follow:       true,
+		agentMode:    "agent",
 	}
 	m.resize()
 	return m
@@ -43,7 +46,7 @@ func testModel(t *testing.T) *Model {
 func TestViewSplashAndLogo(t *testing.T) {
 	m := testModel(t)
 	view := m.View()
-	if !strings.Contains(view, "open-warden v0.12.2") {
+	if !strings.Contains(view, "open-warden v0.13.1") {
 		t.Fatalf("version missing from splash: %q", view)
 	}
 	if !strings.Contains(view, "█████") {
@@ -61,11 +64,11 @@ func TestViewSplashAndLogo(t *testing.T) {
 	if !strings.Contains(view, "CONSUMPTION") {
 		t.Fatalf("consumption panel missing: %q", view)
 	}
-	if !strings.Contains(view, "COMPRESSION") {
-		t.Fatalf("compression panel missing: %q", view)
+	if !strings.Contains(view, "ECONOMY") {
+		t.Fatalf("economy panel missing: %q", view)
 	}
-	if !strings.Contains(view, "BY TOOL") {
-		t.Fatalf("by-tool panel missing: %q", view)
+	if !strings.Contains(view, "saved") || !strings.Contains(view, "BY TOOL") {
+		t.Fatalf("savings or by-tool panel missing: %q", view)
 	}
 }
 
@@ -171,5 +174,79 @@ func TestWrapAndFormat(t *testing.T) {
 		if got := formatTokens(n); got != want {
 			t.Fatalf("formatTokens(%d) = %q want %q", n, got, want)
 		}
+	}
+}
+
+func TestResizeKeepsLatestVisible(t *testing.T) {
+	m := testModel(t)
+	for i := 0; i < 80; i++ {
+		m.messages = append(m.messages, message{role: roleUser, text: "old message " + strings.Repeat("x", 40)})
+	}
+	m.messages = append(m.messages, message{role: roleAssistant, text: "LATEST-RESULT"})
+	m.render()
+	if !strings.Contains(m.View(), "LATEST-RESULT") {
+		t.Fatal("latest message missing before resize")
+	}
+	m.width, m.height = 70, 24
+	m.resize()
+	m.width, m.height = 120, 40
+	m.resize()
+	if !strings.Contains(m.View(), "LATEST-RESULT") {
+		t.Fatal("latest message missing after resize")
+	}
+	if lines := strings.Count(m.View(), "\n") + 1; lines > m.height {
+		t.Fatalf("view has %d lines for a %d-line terminal", lines, m.height)
+	}
+}
+
+func TestScrollKeysAndFollow(t *testing.T) {
+	m := testModel(t)
+	for i := 0; i < 80; i++ {
+		m.messages = append(m.messages, message{role: roleUser, text: "message " + strings.Repeat("y", 40)})
+	}
+	m.render()
+	m.handleKey(tea.KeyMsg{Type: tea.KeyPgUp})
+	if m.follow || m.vp.AtBottom() {
+		t.Fatal("pgup should leave the bottom")
+	}
+	m.handleKey(tea.KeyMsg{Type: tea.KeyEnd})
+	if !m.follow || !m.vp.AtBottom() {
+		t.Fatal("end should return to the bottom")
+	}
+}
+
+func TestAgentModeCommands(t *testing.T) {
+	m := testModel(t)
+	m.command("/plan")
+	if m.agentMode != "plan" || m.opts.Warden.AgentMode != "plan" {
+		t.Fatalf("plan mode not selected: %q / %q", m.agentMode, m.opts.Warden.AgentMode)
+	}
+	if !strings.Contains(m.View(), "PLAN") {
+		t.Fatalf("plan badge missing: %q", m.View())
+	}
+	m.command("/agent")
+	if m.agentMode != "agent" || m.opts.Warden.AgentMode != "agent" {
+		t.Fatalf("agent mode not selected: %q / %q", m.agentMode, m.opts.Warden.AgentMode)
+	}
+	m.command("/help")
+	found := false
+	for _, msg := range m.messages {
+		if msg.role == roleNotice && strings.Contains(msg.text, "shift+tab") && strings.Contains(msg.text, "ctrl+j") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("help notice missing navigation: %+v", m.messages)
+	}
+}
+
+func TestSidebarClippedToBody(t *testing.T) {
+	m := testModel(t)
+	m.width, m.height = 90, 24
+	m.messages = append(m.messages, message{role: roleUser, text: "hello"})
+	m.resize()
+	view := m.View()
+	if lines := strings.Count(view, "\n") + 1; lines > m.height {
+		t.Fatalf("view has %d lines for a %d-line terminal", lines, m.height)
 	}
 }

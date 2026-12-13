@@ -73,6 +73,7 @@ type ModelWindow struct {
 type Snapshot struct {
 	SessionID string
 	Model     string
+	Agent     string
 	Status    string
 	Turns     int
 	Elapsed   time.Duration
@@ -108,6 +109,7 @@ type Session struct {
 
 	mu         sync.Mutex
 	model      string
+	agent      string
 	status     string
 	turns      int
 	budget     float64
@@ -183,6 +185,16 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 		cancel()
 		return nil, err
 	}
+	agent := normalizeAgentMode(opts.AgentMode)
+	if agent == "plan" {
+		if err := srv.SwitchAgent(sctx, id, agent); err != nil {
+			_ = srv.DeleteSession(sctx, id)
+			_ = srv.Close()
+			cleanup()
+			cancel()
+			return nil, fmt.Errorf("select plan agent: %w", err)
+		}
+	}
 	budget := opts.Budget
 	if budget <= 0 {
 		budget = r.Cfg.Budget
@@ -202,6 +214,7 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 		cancel:     cancel,
 		events:     make(chan SessionEvent, 256),
 		model:      primary,
+		agent:      agent,
 		status:     "idle",
 		budget:     budget,
 		imageBase:  imageBase,
@@ -395,6 +408,51 @@ func (s *Session) SetBudget(usd float64) {
 	s.mu.Unlock()
 }
 
+// SetAgentMode switches the engine's primary agent. "plan" denies file edits;
+// any other value selects the default "build" agent. The engine applies the
+// change from its next model call.
+func (s *Session) SetAgentMode(ctx context.Context, mode string) error {
+	target := normalizeAgentMode(mode)
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return errors.New("session is closed")
+	}
+	if s.agent == target {
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+	if err := s.server.SwitchAgent(ctx, s.ID, target); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.agent = target
+	s.mu.Unlock()
+	return nil
+}
+
+// AgentMode returns the public mode name ("plan" or "agent").
+func (s *Session) AgentMode() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return publicAgentMode(s.agent)
+}
+
+func normalizeAgentMode(mode string) string {
+	if strings.EqualFold(strings.TrimSpace(mode), "plan") {
+		return "plan"
+	}
+	return "build"
+}
+
+func publicAgentMode(agent string) string {
+	if agent == "plan" {
+		return "plan"
+	}
+	return "agent"
+}
+
 // Snapshot returns a consistent view for the UI.
 func (s *Session) Snapshot() Snapshot {
 	s.mu.Lock()
@@ -403,6 +461,7 @@ func (s *Session) Snapshot() Snapshot {
 	out := Snapshot{
 		SessionID: s.ID,
 		Model:     registry.PublicName(s.model),
+		Agent:     publicAgentMode(s.agent),
 		Status:    s.status,
 		Turns:     s.turns,
 		Elapsed:   time.Since(s.Started),

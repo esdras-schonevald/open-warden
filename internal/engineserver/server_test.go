@@ -1,6 +1,13 @@
 package engineserver
 
-import "testing"
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
 
 func TestEnvWithOverrides(t *testing.T) {
 	got := envWith([]string{"A=1", "B=2", "OPENCODE_CONFIG=/old"}, []string{"B=3", "OPENCODE_CONFIG=/new", "C=4"})
@@ -23,5 +30,26 @@ func TestEnvWithOverrides(t *testing.T) {
 				break
 			}
 		}
+	}
+}
+
+func TestSwitchAgent(t *testing.T) {
+	var gotMethod, gotPath, gotBody string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		gotMethod, gotPath, gotBody = r.Method, r.URL.Path, string(body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer ts.Close()
+
+	s := &Server{URL: ts.URL, Password: "secret", client: ts.Client()}
+	if err := s.SwitchAgent(context.Background(), "ses_1", "plan"); err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != http.MethodPost || gotPath != "/api/session/ses_1/agent" {
+		t.Fatalf("unexpected request: %s %s", gotMethod, gotPath)
+	}
+	if !strings.Contains(gotBody, "\"agent\":\"plan\"") {
+		t.Fatalf("unexpected body: %s", gotBody)
 	}
 }

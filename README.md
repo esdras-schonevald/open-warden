@@ -262,9 +262,17 @@ mcp:
 `open-warden` (or `open-warden tui`) opens a full-screen interface. It is an
 **additive** mode: one-shot `run`/`agents` behavior is unchanged.
 
-- **Full screen** with a multi-line prompt (`Enter` sends, `Ctrl+J` adds a line).
-- **Consumption panel** with budget, cost, tokens (input/output/reasoning/cache),
-  requests, per-model cost, proactive rate-limit windows, gateway counters and
+- **Full screen** with a multi-line prompt (`Enter` sends; `Ctrl+J`,
+  `Alt+Enter` or `Shift+Enter` when the terminal reports it adds a line).
+- **Auto-follow transcript**: new output stays pinned to the bottom; scroll up
+  with `PgUp`/`PgDn`, `Ctrl+U`/`Ctrl+D`, `Shift+Up`/`Shift+Down`, the mouse
+  wheel or `Home`/`End`, and `End` returns to the latest message.
+- **Plan and agent modes**: `Shift+Tab` toggles them, and `/plan` or `/agent`
+  selects one explicitly. Plan mode uses the engine's planning agent, which
+  denies file edits; agent mode allows them.
+- **Consumption panel** with budget used, remaining and percentage, tokens
+  (input/output/reasoning/cache/total), requests, per-model cost, proactive
+  rate-limit windows, gateway counters, the active economy/compaction mode and
   input-compaction savings by tool (bytes and estimated tokens).
 - **Streaming** assistant text, reasoning, tool cards and fallback notices.
 - **Session budget**: `--budget` is enforced across the session; `Esc` interrupts
@@ -292,11 +300,13 @@ docker run --rm -it \
 ```
 
 Interactive mode currently requires `run.auto_approve: true` (the default);
-interactive permission prompts are a later phase. The same flags as `run` apply,
+interactive permission prompts are a later phase. Plan mode is an authorization
+mode, not a sandbox: it denies file-edit tools, while shell commands still run
+with the container user's permissions. The same flags as `run` apply,
 except `--json`, `--quiet`, `--prompt-file`, `--report-file` and `--timeout`.
 
 Commands inside the interface: `/model <alias>`, `/budget <usd>`, `/cost`,
-`/context`, `/clear`, `/new`, `/help`, `/quit`.
+`/context`, `/plan`, `/agent`, `/mode`, `/clear`, `/new`, `/help`, `/quit`.
 
 ## Usage examples
 

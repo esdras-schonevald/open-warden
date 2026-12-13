@@ -1,10 +1,11 @@
 # Project state
 
-Last updated: 2026-12-12 (0.12.2 general MCP).
+Last updated: 2026-12-13 (0.13.1 TUI navigation, plan/agent mode and economy visibility).
 
 ## Current version
 
-`0.12.2` (the repository tags up to `v0.8.3`; 0.12.x is the next minor line).
+`0.13.1` (tagged `v0.13.1`; the 0.13.0 external-integration evaluation remains a
+docs-only decision without its own version bump).
 
 ## Delivered
 
@@ -47,8 +48,8 @@ Last updated: 2026-12-12 (0.12.2 general MCP).
   `<state dir>/context/` with `0600`; the model receives the absolute path and
   can recall the full output with its existing tools.
 - Metrics: gateway `Stats` and the run report expose `compacted_results`,
-  `input_bytes_before/after` and `input_tokens_saved`; the TUI panel shows a
-  COMPRESSION section.
+  `input_bytes_before/after` and `input_tokens_saved`; the TUI panel shows
+  them in its ECONOMY section.
 - Tests: economy filter/body unit tests, gateway compaction test, config
   defaults/validation.
 
@@ -136,7 +137,7 @@ Last updated: 2026-12-12 (0.12.2 general MCP).
 - `economy.ToolStats` and `BodyStats.ByTool` aggregate results, bytes
   before/after, estimated tokens saved and side files per tool.
 - Gateway `Stats.ByTool` exposes the same map; the run report adds
-  `input_by_tool` and prints the top categories; the TUI COMPRESSION panel adds
+  `input_by_tool` and prints the top categories; the TUI ECONOMY panel adds
   a `BY TOOL` section.
 - Categories follow the tool names: `shell`, `read`, `web`, `subagent` and MCP
   tool names. The data is additive and empty when nothing was compacted.
@@ -176,6 +177,25 @@ to decide later; an optional external passthrough can be evaluated if real
 `read`/`webfetch`/MCP traffic dominates the remaining input budget. No version
 bump for this decision.
 
+### 0.13.1 — TUI navigation, plan/agent mode and economy visibility
+
+- Transcript auto-follow is now explicit state: new output stays pinned to the
+  bottom; scrolling up stops following and `End` returns to the latest message.
+  Resizing reflows the transcript without hiding the newest lines.
+- Added navigation: `PgUp`/`PgDn`, `Ctrl+U`/`Ctrl+D`, `Shift+Up`/`Shift+Down`,
+  `Home`/`End` and mouse-wheel scrolling. The footer and `/help` expose the keys.
+- Added `/plan` and `/agent` (and `Shift+Tab`) for TUI-only mode switching. Plan
+  uses the engine's primary `plan` agent, which denies file edits; agent uses the
+  default `build` agent. The plan agent now receives the economy-disabled tools
+  and no longer inherits the subagent model.
+- The consumption panel always shows the active economy mode (including `off`),
+  compaction mode, token savings, compaction bytes/results, budget remaining and
+  total tokens. The header shows the current plan/agent mode and economy mode.
+- Fixed the short-terminal overflow: header and sidebar are constrained to the
+  terminal width/height so they cannot push the newest transcript lines away.
+- `Enter` sends; `Ctrl+J` and `Alt+Enter` insert a newline, and `Shift+Enter`
+  works when the terminal reports it.
+
 ## Verification
 
 - `go test ./...` and `go vet ./...` pass.
@@ -186,6 +206,10 @@ bump for this decision.
 - PTY smoke test of the TUI with a fake OpenAI-compatible provider: splash,
   logo, version, prompt, streaming, consumption panel, idle and session
   cleanup.
+- TUI navigation/layout: resize keeps the latest message visible, the view never
+  exceeds the terminal height, PgUp/End restore follow state, `/plan` and
+  `/agent` switch modes, and the help panel lists the navigation keys. The
+  engine server's `SwitchAgent` endpoint has a unit test.
 - Race detector on the session/UI packages: clean.
 - Economy: unit tests for ANSI/JSON, command summaries, generic truncation,
   deterministic side files, OpenAI/Anthropic body rewriting, gateway wiring and
@@ -215,6 +239,12 @@ bump for this decision.
   automatic; proactive fallback before the turn is automatic.
 - Interactive permission prompts are not implemented; `run.auto_approve: true`
   is required. The engine's permission requests are auto-answered in that mode.
+- Plan mode is an authorization mode, not a sandbox: it denies file-edit tools
+  through the engine's `plan` agent, but shell commands still run with the
+  container user's permissions and auto-approve remains on.
+- TUI plan mode uses the engine's planning agent, which denies file-edit tools;
+  it is not a sandbox, so shell commands still run with the container user's
+  permissions.
 - The TUI uses the engine's local HTTP API, documented by the engine as
   experimental. It is pinned and covered by integration tests for 2.0.29.
 - Input compaction is deterministic and conservative, but it is still lossy at

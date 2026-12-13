@@ -218,9 +218,14 @@ func readRandom(b []byte) (int, error) {
 	return f.Read(b)
 }
 
-// agentNames enumerates the built-in subagent roles whose models and
-// instructions the warden policy overrides.
-var agentNames = []string{"explore", "general", "plan"}
+// subagentNames enumerates the built-in subagent roles whose models the
+// warden policy overrides. "plan" is a primary agent in the engine, so it is
+// intentionally not in this list: the session model follows the user's choice.
+var subagentNames = []string{"explore", "general"}
+
+// toolAgentNames includes the primary agents plus the subagents so economy
+// tool disabling stays consistent when the TUI switches to plan mode.
+var toolAgentNames = []string{"build", "plan", "explore", "general"}
 
 // ProviderOverride points one provider at warden's local gateway.
 type ProviderOverride struct {
@@ -273,7 +278,7 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 	}
 	agents := map[string]agentDef{}
 	if pol.Enabled && pol.Model != "" {
-		for _, name := range agentNames {
+		for _, name := range subagentNames {
 			agents[name] = agentDef{Model: pol.Model}
 		}
 	}
@@ -284,10 +289,10 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 				tools[name] = false
 			}
 		}
-		// The primary agent is "build" in the engine. Adding only its tools
-		// keeps every other setting at the engine default.
-		agents["build"] = agentDef{Tools: tools}
-		for _, name := range agentNames {
+		// Adding only tools keeps every other agent setting at the engine
+		// default. Apply the same list to "plan" so switching the TUI to plan
+		// mode does not re-enable the tools disabled by economy modes.
+		for _, name := range toolAgentNames {
 			def := agents[name]
 			def.Tools = tools
 			agents[name] = def

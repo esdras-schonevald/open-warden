@@ -10,12 +10,13 @@ import (
 	"github.com/mattn/go-runewidth"
 
 	"github.com/esdras-schonevald/open-warden/internal/economy"
+	"github.com/esdras-schonevald/open-warden/internal/registry"
 	"github.com/esdras-schonevald/open-warden/internal/usage"
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
 var (
-	styleHeader  = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("252")).Padding(0, 1)
+	styleHeader  = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("252"))
 	styleDim     = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 	styleFaint   = lipgloss.NewStyle().Foreground(lipgloss.Color("238"))
 	styleUser    = lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Bold(true)
@@ -47,6 +48,31 @@ var logoLarge = []string{
 	"█   █ █████ ████  █ █ █   █ █ █ █████ ████  █   █ ████  █ █ █",
 	"█   █ █     █     █  ██   ██ ██ █   █ █  █  █   █ █     █  ██",
 	"█████ █     █████ █   █   █   █ █   █ █   █ ████  █████ █   █",
+}
+
+func (m *Model) economyMode() string {
+	if m.opts.Cfg == nil || strings.TrimSpace(m.opts.Cfg.Economy.Mode) == "" {
+		return "off"
+	}
+	return m.opts.Cfg.Economy.Mode
+}
+
+func (m *Model) compactionMode() string {
+	if m.opts.Cfg == nil || strings.TrimSpace(m.opts.Cfg.Economy.InputCompaction) == "" {
+		return "default"
+	}
+	return m.opts.Cfg.Economy.InputCompaction
+}
+
+func (m *Model) modeLabel() string {
+	return strings.ToUpper(m.agentModeName())
+}
+
+func (m *Model) agentModeName() string {
+	if m.agentMode == "plan" || (m.agentMode == "" && m.snap.Agent == "plan") {
+		return "plan"
+	}
+	return "agent"
 }
 
 func (m *Model) resize() {
@@ -92,10 +118,16 @@ func (m *Model) render() {
 		m.vp.SetContent("")
 		return
 	}
-	atBottom := m.vp.AtBottom()
 	m.vp.SetContent(m.transcriptContent(m.vp.Width - 2))
-	if atBottom {
+	if m.follow {
 		m.vp.GotoBottom()
+	} else {
+		// Keep the visible top line stable when the window resizes and the
+		// transcript is reflowed. SetYOffset also clamps stale offsets.
+		m.vp.SetYOffset(m.vp.YOffset)
+		if m.vp.AtBottom() {
+			m.follow = true
+		}
 	}
 }
 
@@ -133,19 +165,22 @@ func (m *Model) bodyView() string {
 	if side == 0 {
 		return padToHeight(main, height)
 	}
-	sbar := m.sidebarView(height)
+	// The consumption panel can be taller than the viewport on short
+	// terminals. Clip it so the body never grows past its allocated rows and
+	// pushes the newest transcript lines off screen.
+	sbar := padToHeight(m.sidebarView(height), height)
 	return lipgloss.JoinHorizontal(lipgloss.Top, padToHeight(main, height), sbar)
 }
 
 func (m *Model) headerView() string {
 	model := m.currentModel()
-	economy := m.opts.Cfg.Economy.Mode
+	economy := m.economyMode()
 	workdir := m.opts.Warden.Workdir
 	if workdir == "" {
 		workdir = "."
 	}
 	left := fmt.Sprintf(" open warden v%s ", m.opts.Version)
-	parts := []string{model, economy}
+	parts := []string{model, m.modeLabel(), "economy " + economy}
 	if cm := m.opts.Cfg.Economy.CodeMode; cm != "" && cm != "off" {
 		parts = append(parts, "codemode "+cm)
 	}
@@ -164,8 +199,14 @@ func (m *Model) headerView() string {
 		dot = "●"
 	}
 	right := fmt.Sprintf("%s %s  $%.4f/$%.2f ", dot, status, m.cost(), m.budget())
+	// Render the header at exactly the terminal width and truncate the left
+	// side so the status/cost block stays visible.
+	content := max(1, m.width)
 	line := left + strings.Join(parts, " · ")
-	pad := m.width - runewidth.StringWidth(line) - runewidth.StringWidth(right)
+	if avail := content - runewidth.StringWidth(right) - 1; avail > 0 && runewidth.StringWidth(line) > avail {
+		line = truncateOneLine(line, avail)
+	}
+	pad := content - runewidth.StringWidth(line) - runewidth.StringWidth(right)
 	if pad < 1 {
 		pad = 1
 	}
@@ -200,13 +241,13 @@ func (m *Model) splashView(width, height int) string {
 	if workdir == "" {
 		workdir = "."
 	}
-	entry := fmt.Sprintf("%s · %s · %s", m.currentModel(), m.opts.Cfg.Economy.Mode, workdir)
+	entry := fmt.Sprintf("%s · %s · economy %s · %s", m.currentModel(), m.agentModeName(), m.economyMode(), workdir)
 	if cm := m.opts.Cfg.Economy.CodeMode; cm != "" && cm != "off" {
-		entry = fmt.Sprintf("%s · %s · codemode %s · %s", m.currentModel(), m.opts.Cfg.Economy.Mode, cm, workdir)
+		entry = fmt.Sprintf("%s · %s · economy %s · codemode %s · %s", m.currentModel(), m.agentModeName(), m.economyMode(), cm, workdir)
 	}
 	b.WriteString(styleDim.Render(entry))
 	b.WriteString("\n\n")
-	b.WriteString(styleNotice.Render("Type a task. Enter sends, Ctrl+J adds a line, Esc interrupts."))
+	b.WriteString(styleNotice.Render("Type a task. Enter sends · Ctrl+J/Alt+Enter newline · Shift+Tab plan/agent · Esc interrupts."))
 	if m.starting {
 		b.WriteString("\n")
 		b.WriteString(styleTool.Render("starting engine…"))
@@ -239,23 +280,35 @@ func (m *Model) inputStatus() string {
 	case m.status == "interrupted":
 		text = "interrupted · enter sends a new turn"
 	default:
-		text = "ready · enter sends · ctrl+j newline"
+		text = "ready · enter sends · ctrl+j/alt+enter newline · shift+tab plan/agent"
+	}
+	if m.agentModeName() == "plan" {
+		text = "plan mode · edits denied · shift+tab agent · " + text
 	}
 	if m.lastStep != "" && m.streaming {
 		text += " · " + m.lastStep
 	}
-	return " " + styleDim.Render(text)
+	if !m.follow {
+		text += " · ↑ scrolled up · end for latest"
+	}
+	return " " + styleDim.Render(truncateOneLine(text, max(1, m.width-1)))
 }
 
 func (m *Model) footerView() string {
-	hints := "ctrl+b panel · ctrl+l clear · /help commands · ctrl+c quit"
+	hints := "pgup/pgdn · ctrl+u/d scroll · shift+up/down · home/end · shift+tab mode · /help · ctrl+c quit"
 	if m.canRetry {
 		hints = "ctrl+r retry · " + hints
 	}
-	if m.width > 0 && runewidth.StringWidth(hints) > m.width {
-		hints = ""
+	if !m.follow {
+		hints = "↑ scrolled · end latest · " + hints
 	}
-	return styleFaint.Render(" " + hints)
+	if m.width > 0 && runewidth.StringWidth(hints) > m.width {
+		hints = "pgup/pgdn · /help · ctrl+c quit"
+		if !m.follow {
+			hints = "↑ scrolled · end latest · " + hints
+		}
+	}
+	return styleFaint.Render(" " + truncateOneLine(hints, max(1, m.width-1)))
 }
 
 func (m *Model) transcriptContent(width int) string {
@@ -322,9 +375,15 @@ func (m *Model) renderMessage(msg message, width int) string {
 
 func (m *Model) sidebarView(height int) string {
 	var b strings.Builder
+	contentWidth := sidebarWidth - 3 // minus border and horizontal padding
 	line := func(k, v string) {
+		k = truncateOneLine(k, contentWidth)
+		avail := contentWidth - runewidth.StringWidth(k)
+		if avail < 1 {
+			avail = 1
+		}
 		b.WriteString(styleSideKey.Render(k))
-		b.WriteString(styleSide.Render(v))
+		b.WriteString(styleSide.Render(truncateOneLine(v, avail)))
 		b.WriteByte('\n')
 	}
 	head := func(s string) {
@@ -339,8 +398,17 @@ func (m *Model) sidebarView(height int) string {
 	if budget > 0 {
 		frac = cost / budget
 	}
-	b.WriteString(renderBar(frac, 26))
+	b.WriteString(renderBar(frac, 20))
 	b.WriteByte('\n')
+	if budget > 0 {
+		left := budget - cost
+		if left < 0 {
+			left = 0
+		}
+		line("left    ", fmt.Sprintf("$%.4f", left))
+	} else {
+		line("left    ", "unlimited")
+	}
 	line("elapsed ", formatDuration(m.snap.Elapsed))
 	line("turns   ", fmt.Sprintf("%d", m.snap.Turns))
 	if u := m.snap.Usage; u != nil {
@@ -349,11 +417,59 @@ func (m *Model) sidebarView(height int) string {
 		if m.snap.Images > 0 {
 			line("images  ", fmt.Sprintf("%d · $%.4f", m.snap.Images, m.snap.ImageCost))
 		}
+	}
+
+	b.WriteByte('\n')
+	head("ECONOMY")
+	line("  mode    ", m.economyMode())
+	line("  compact ", m.compactionMode())
+	codeMode := "off"
+	if m.opts.Cfg != nil && m.opts.Cfg.Economy.CodeMode != "" {
+		codeMode = m.opts.Cfg.Economy.CodeMode
+	}
+	line("  code    ", codeMode)
+	line("  saved   ", "~"+formatTokens(m.gw.InputTokensSaved)+" tok")
+	if m.gw.InputTokensSaved > 0 {
+		if model, ok := registry.Resolve(m.currentModel()); ok && model.Price.Input > 0 {
+			savedUSD := float64(m.gw.InputTokensSaved) * model.Price.Input / 1_000_000
+			line("  cost    ", fmt.Sprintf("~$%.6f saved", savedUSD))
+		}
+	}
+	if m.gw.InputBytesBefore > 0 {
+		pct := (m.gw.InputBytesBefore - m.gw.InputBytesAfter) * 100 / m.gw.InputBytesBefore
+		line("  bytes   ", fmt.Sprintf("%s → %s (%d%%)", formatBytes(m.gw.InputBytesBefore), formatBytes(m.gw.InputBytesAfter), pct))
+	}
+	line("  results ", fmt.Sprintf("%d", m.gw.CompactedResults))
+	if m.gw.StoredOutputs > 0 {
+		line("  stored  ", fmt.Sprintf("%d", m.gw.StoredOutputs))
+	}
+	if len(m.gw.ByTool) > 0 {
+		b.WriteByte('\n')
+		head("BY TOOL")
+		type pair struct {
+			name string
+			t    economy.ToolStats
+		}
+		var pairs []pair
+		for name, t := range m.gw.ByTool {
+			pairs = append(pairs, pair{name, t})
+		}
+		sort.Slice(pairs, func(i, j int) bool { return pairs[i].t.TokensSaved > pairs[j].t.TokensSaved })
+		for i, p := range pairs {
+			if i >= 4 {
+				break
+			}
+			line("  "+truncateOneLine(p.name, 10),
+				fmt.Sprintf("%d %s→%s", p.t.Results, formatBytes(p.t.BytesBefore), formatBytes(p.t.BytesAfter)))
+		}
+	}
+	if u := m.snap.Usage; u != nil {
 		b.WriteByte('\n')
 		head("TOKENS")
 		line("  input   ", formatTokens(u.Total.Input))
 		line("  output  ", formatTokens(u.Total.Output))
 		line("  reason  ", formatTokens(u.Total.Reasoning))
+		line("  total   ", formatTokens(u.Total.Input+u.Total.Output))
 		line("  cache r ", formatTokens(u.Total.CacheRead))
 		line("  cache w ", formatTokens(u.Total.CacheWrite))
 		if len(u.ByModel) > 0 {
@@ -404,45 +520,17 @@ func (m *Model) sidebarView(height int) string {
 	line("  context ", ctxText)
 	line("  out cap ", outText)
 	line("  images  ", fmt.Sprintf("%d · $%.4f", m.gw.Images, m.gw.ImageCost))
-	if m.gw.CompactedResults > 0 {
-		b.WriteByte('\n')
-		head("COMPRESSION")
-		line("  results ", fmt.Sprintf("%d", m.gw.CompactedResults))
-		line("  bytes   ", fmt.Sprintf("%s → %s", formatBytes(m.gw.InputBytesBefore), formatBytes(m.gw.InputBytesAfter)))
-		line("  saved   ", "~"+formatTokens(m.gw.InputTokensSaved)+" tok")
-		line("  stored  ", fmt.Sprintf("%d", m.gw.StoredOutputs))
-		if len(m.gw.ByTool) > 0 {
-			b.WriteByte('\n')
-			head("BY TOOL")
-			type pair struct {
-				name string
-				t    economy.ToolStats
-			}
-			var pairs []pair
-			for name, t := range m.gw.ByTool {
-				pairs = append(pairs, pair{name, t})
-			}
-			sort.Slice(pairs, func(i, j int) bool { return pairs[i].t.TokensSaved > pairs[j].t.TokensSaved })
-			for i, p := range pairs {
-				if i >= 4 {
-					break
-				}
-				line("  "+truncateOneLine(p.name, 10),
-					fmt.Sprintf("%d %s→%s", p.t.Results, formatBytes(p.t.BytesBefore), formatBytes(p.t.BytesAfter)))
-			}
-		}
-	}
 	if m.snap.Usage != nil {
 		b.WriteByte('\n')
 		head("SESSION")
 		line("  id      ", shortID(m.snap.SessionID))
 		line("  model   ", truncateOneLine(m.snap.Model, 20))
+		line("  agent   ", m.agentModeName())
 		line("  fallback", fmt.Sprintf("%d", len(m.snap.Fallbacks)))
 		line("  waits   ", fmt.Sprintf("%d", m.snap.RateWaits))
 	}
-	return styleSidebar.Width(sidebarWidth - 2).Height(height).Render(b.String())
+	return styleSidebar.Width(sidebarWidth - 1).Height(height).Render(b.String())
 }
-
 func (m *Model) currentWindow() (warden.ModelWindow, bool) {
 	if len(m.snap.Windows) == 0 {
 		return warden.ModelWindow{}, false

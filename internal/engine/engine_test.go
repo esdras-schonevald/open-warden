@@ -300,3 +300,43 @@ func TestPrepareConfigMCP(t *testing.T) {
 		t.Fatalf("mcp server missing: %s", raw)
 	}
 }
+
+func TestPrepareConfigPlanStaysPrimary(t *testing.T) {
+	env, cleanup, err := PrepareConfig(ConfigOptions{
+		Subagents:    SubagentPolicy{Enabled: true, Model: "p/sub"},
+		DisableTools: []string{"execute"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	var path string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "OPENCODE_CONFIG=") {
+			path = strings.TrimPrefix(kv, "OPENCODE_CONFIG=")
+		}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Agent map[string]struct {
+			Model string          `json:"model"`
+			Tools map[string]bool `json:"tools"`
+		} `json:"agent"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	plan := doc.Agent["plan"]
+	if plan.Model != "" {
+		t.Fatalf("plan must follow the session model, got %q", plan.Model)
+	}
+	if plan.Tools["execute"] {
+		t.Fatal("plan should inherit disabled tools")
+	}
+	if doc.Agent["explore"].Model != "p/sub" {
+		t.Fatalf("subagent model missing: %s", string(raw))
+	}
+}

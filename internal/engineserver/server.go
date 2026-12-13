@@ -287,6 +287,14 @@ func (s *Server) SetModel(ctx context.Context, sessionID, providerID, modelID st
 	return s.do(ctx, http.MethodPost, "/api/session/"+sessionID+"/model", body, nil)
 }
 
+// SwitchAgent changes the agent used by a session from its next model call.
+// The engine ships a "plan" primary agent that denies file edits and a
+// "build" agent that allows them.
+func (s *Server) SwitchAgent(ctx context.Context, sessionID, agent string) error {
+	body := map[string]any{"agent": agent}
+	return s.do(ctx, http.MethodPost, "/api/session/"+sessionID+"/agent", body, nil)
+}
+
 // Prompt sends a user message to the session. When messageID is set, retries
 // reuse the same admission id so the engine can deduplicate them.
 func (s *Server) Prompt(ctx context.Context, sessionID, text, messageID string) error {
