@@ -71,6 +71,33 @@ the user.
 - [`docs/STATE.md`](docs/STATE.md) — what is delivered, verified and still
   pending.
 
+## Install without Docker
+
+### AppImage (cross-distro)
+
+Download `Warden-<version>-x86_64.AppImage` from the GitHub release, then:
+
+```bash
+chmod +x Warden-0.13.3-x86_64.AppImage
+mkdir -p ~/.local/bin
+mv Warden-0.13.3-x86_64.AppImage ~/.local/bin/warden
+
+warden tui -m deepseek-flash --budget 2.00
+warden run -m deepseek-flash "Fix the failing tests"
+```
+
+The AppImage bundles the Go binary and the engine. It isolates the engine
+session database at `~/.local/share/warden/engine/opencode.db`, so it does not
+touch a separate engine installation. If FUSE is unavailable:
+
+```bash
+APPIMAGE_EXTRACT_AND_RUN=1 warden tui -m deepseek-flash
+```
+
+A portable `Warden-<version>-x86_64.tar.gz` is published alongside it (extract
+and use `bin/warden`); it has no FUSE dependency. RPM/zypper packaging is the
+next phase.
+
 ## Quick start with Docker
 
 ```bash

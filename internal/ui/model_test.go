@@ -22,7 +22,7 @@ func testModel(t *testing.T) *Model {
 	m := &Model{
 		opts: Options{
 			Cfg:     &config.Config{Model: "qwen-coder-30b"},
-			Version: "0.13.2",
+			Version: "0.13.3",
 			Logo:    true,
 			Warden:  warden.Options{Workdir: "/workspace"},
 		},
@@ -46,7 +46,7 @@ func testModel(t *testing.T) *Model {
 func TestViewSplashAndLogo(t *testing.T) {
 	m := testModel(t)
 	view := m.View()
-	if !strings.Contains(view, "open-warden v0.13.2") {
+	if !strings.Contains(view, "open-warden v0.13.3") {
 		t.Fatalf("version missing from splash: %q", view)
 	}
 	if !strings.Contains(view, "█████") {

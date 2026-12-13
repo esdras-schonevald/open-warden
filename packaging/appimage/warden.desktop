@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Warden
+GenericName=Guarded coding agent
+Comment=Guarded, budgeted agent execution
+Exec=warden
+Icon=warden
+Terminal=true
+Categories=Development;
+Keywords=agent;ai;coding;cli;

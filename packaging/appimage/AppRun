@@ -1,0 +1,13 @@
+#!/bin/sh
+# AppImage entry point. APPDIR is set by the AppImage runtime; the fallback
+# covers --appimage-extract-and-run and manual extraction.
+HERE="${APPDIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}"
+PATH="$HERE/usr/lib/warden:$PATH"
+export PATH
+# Keep the engine session database separate from a user's own engine install.
+if [ -z "${OPENCODE_DB:-}" ]; then
+  OPENCODE_DB="${XDG_DATA_HOME:-$HOME/.local/share}/warden/engine/opencode.db"
+  export OPENCODE_DB
+  mkdir -p "$(dirname "$OPENCODE_DB")" 2>/dev/null || true
+fi
+exec "$HERE/usr/bin/open-warden" "$@"

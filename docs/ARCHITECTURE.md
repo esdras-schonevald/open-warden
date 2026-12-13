@@ -162,6 +162,14 @@ Compaction is deterministic so repeated requests keep a stable prefix. Modes are
 - Interactive sessions are ephemeral by default to limit disk growth; one-shot
   runs keep the existing behavior until GC (0.10.1).
 
+## Distribution
+
+- Docker image: Go binary + engine + runtime tools; `/data` for engine/state.
+- AppImage/tarball: self-contained Go binary + engine, `AppRun`/wrapper sets PATH
+  and isolates the engine DB; no Docker or system package required.
+- RPM (next): same payload at `/usr/bin/open-warden`, `/usr/bin/warden` wrapper
+  and `/usr/libexec/warden/opencode`, published through OBS for `zypper`.
+
 ## Testing strategy
 
 - Unit tests for config, limiter, gateway, engine config generation, usage and

@@ -1,6 +1,6 @@
 # Project state
 
-Last updated: 2026-12-13 (0.13.2 engine version diagnostics and Docker volume permissions).
+Last updated: 2026-12-13 (0.13.3 AppImage and portable tarball).
 
 ## Current version
 
@@ -205,6 +205,19 @@ bump for this decision.
   must be writable by that UID; the README documents the one-time `chown`.
 - Added a unit test with a fake engine that exits 1 with an `EACCES` message.
 
+### 0.13.3 — AppImage and portable tarball
+
+- `packaging/build-appimage.sh` builds a self-contained AppImage (Go binary +
+  engine 2.5.1 + AppRun) and a portable `.tar.gz` fallback.
+- The AppRun prepends the bundled engine to PATH and isolates the engine session
+  DB at `${XDG_DATA_HOME:-$HOME/.local/share}/warden/engine/opencode.db` unless
+  the caller provides one. It works with FUSE or
+  `APPIMAGE_EXTRACT_AND_RUN=1`/`--appimage-extract-and-run`.
+- The `.github/workflows/packaging.yml` workflow builds both artifacts on a
+  `v*` tag and attaches them to the GitHub release.
+- Verified locally: AppImage `--version`, `models --all`, `doctor` (engine
+  2.5.1), and the tarball wrapper. The AppImage is ~127 MB.
+
 ## Verification
 
 - `go test ./...` and `go vet ./...` pass.
@@ -274,7 +287,9 @@ bump for this decision.
 
 ## Next
 
-Collect real `input_by_tool` data from usage and revisit an optional external
-Headroom/ContextMode passthrough only if the remaining gap justifies the
-runtime/licence. There is no stable 1.0 milestone; the product remains
-experimental. See `docs/ROADMAP.md`.
+0.14.0 — distribution B: openSUSE RPM with the engine at `/usr/libexec/warden`,
+a `/usr/bin/warden` wrapper and an OBS `home:` repository so
+`sudo zypper install warden` works after a one-time `zypper addrepo`. Then revisit
+an optional external Headroom/ContextMode passthrough using the by-tool data.
+There is no stable 1.0 milestone; the product remains experimental. See
+`docs/ROADMAP.md`.
