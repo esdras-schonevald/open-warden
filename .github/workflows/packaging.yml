@@ -4,9 +4,20 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without the leading v (e.g. 0.13.4)"
+        required: true
+      tag:
+        description: "Existing release tag to attach the artifacts to"
+        required: true
 
 permissions:
   contents: write
+
+env:
+  VERSION: ${{ inputs.version || github.ref_name }}
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   appimage:
@@ -27,8 +38,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends squashfs-tools curl
 
       - name: Build AppImage and tarball
-        env:
-          VERSION: ${{ github.ref_name }}
         run: |
           VERSION="${VERSION#v}"
           ./packaging/build-appimage.sh "$VERSION" 2.5.1
@@ -44,7 +53,7 @@ jobs:
       - name: Attach to GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ env.RELEASE_TAG }}
           files: |
             dist/Warden-*-x86_64.AppImage
             dist/Warden-*-x86_64.tar.gz
@@ -63,10 +72,12 @@ jobs:
           name: warden-appimage
           path: artifacts
       - name: Install rpm-build
-        run: zypper -n install rpm-build
+        run: |
+          # Tumbleweed now ships busybox-gawk, which conflicts with the real
+          # gawk that rpm-build requires; remove it so zypper can resolve.
+          zypper -n remove busybox-gawk || true
+          zypper -n install rpm-build
       - name: Build RPM from the portable tarball
-        env:
-          VERSION: ${{ github.ref_name }}
         run: |
           VERSION="${VERSION#v}"
           TOP=/tmp/rpmbuild
@@ -85,7 +96,7 @@ jobs:
       - name: Attach RPM to GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ env.RELEASE_TAG }}
           files: dist/warden-*.rpm
           fail_on_unmatched_files: true
 
@@ -108,6 +119,6 @@ jobs:
       - name: Attach checksums to GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ env.RELEASE_TAG }}
           files: artifacts/checksums.txt
           fail_on_unmatched_files: true
