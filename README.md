@@ -299,6 +299,20 @@ docker run --rm -it \
   tui -c /workspace/warden.yaml
 ```
 
+### Docker data volume permissions
+
+The container writes its engine database, logs and state under `/data`. If you
+run with `--user "$(id -u):$(id -g)"` against a volume created by an earlier
+root run, the engine may fail with `EACCES` under `/data` or with
+`check engine version ... exit status 1`. Fix the volume ownership once:
+
+```bash
+docker run --rm -v warden-data:/data alpine chown -R "$(id -u):$(id -g)" /data
+```
+
+Alternatively, run the container as root (omit `--user`). The same applies to a
+bind-mounted `/data` directory.
+
 Interactive mode currently requires `run.auto_approve: true` (the default);
 interactive permission prompts are a later phase. Plan mode is an authorization
 mode, not a sandbox: it denies file-edit tools, while shell commands still run

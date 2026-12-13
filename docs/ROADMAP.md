@@ -32,6 +32,7 @@ actual consumption of every delivery in `docs/STATE.md` using
 | 0.12.2 | General MCP passthrough (thin warden schema + escape hatch), Playwright as an example, MCP + Code Mode composition | 2.5.1 | $1.00 | done |
 | 0.13.0 | Evaluate external Headroom/ContextMode using the 0.12.1 by-tool data; decision: defer, collect real by-tool data first | 2.5.1 | $0.50 | decided |
 | 0.13.1 | TUI: auto-follow/resize fix, scrolling and navigation hints, plan/agent mode, economy/savings visibility | 2.5.1 | $0.50 | done |
+| 0.13.2 | Fix: surface engine startup/version stderr and document Docker `/data` permissions (`--user`/volume ownership) | 2.5.1 | $0.20 | done |
 
 Envelope for all milestones above: **8.5–22.5M input tokens, 0.8–2.2M output
 tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.

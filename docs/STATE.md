@@ -1,6 +1,6 @@
 # Project state
 
-Last updated: 2026-12-13 (0.13.1 TUI navigation, plan/agent mode and economy visibility).
+Last updated: 2026-12-13 (0.13.2 engine version diagnostics and Docker volume permissions).
 
 ## Current version
 
@@ -196,6 +196,15 @@ bump for this decision.
 - `Enter` sends; `Ctrl+J` and `Alt+Enter` insert a newline, and `Shift+Enter`
   works when the terminal reports it.
 
+### 0.13.2 — engine version diagnostics and Docker volume permissions
+
+- `engine.Version` now captures combined stdout/stderr and sanitizes the engine
+  branding, so a failed `--version` reports the real cause (for example an
+  `EACCES` under `/data/share/.../log`) instead of a bare `exit status 1`.
+- `ensureEngineMin` adds a hint for Docker `--user` runs: the `/data` volume
+  must be writable by that UID; the README documents the one-time `chown`.
+- Added a unit test with a fake engine that exits 1 with an `EACCES` message.
+
 ## Verification
 
 - `go test ./...` and `go vet ./...` pass.
@@ -231,6 +240,8 @@ bump for this decision.
   `execute` session test (2.5.1), TUI default-full smoke test, and the 5x5 KB
   request-byte benchmark.
 - Token accounting: economy/gateway/report/UI tests for the by-tool map.
+- Engine diagnostics: fake-engine `--version` test asserts stderr is surfaced
+  and sanitized.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.

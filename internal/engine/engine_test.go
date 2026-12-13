@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"strings"
@@ -338,5 +339,17 @@ func TestPrepareConfigPlanStaysPrimary(t *testing.T) {
 	}
 	if doc.Agent["explore"].Model != "p/sub" {
 		t.Fatalf("subagent model missing: %s", string(raw))
+	}
+}
+
+func TestVersionIncludesStderr(t *testing.T) {
+	dir := t.TempDir()
+	bin := dir + "/fake-engine"
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 'EACCES: permission denied /data/share/opencode/log' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Version(context.Background(), bin)
+	if err == nil || !strings.Contains(err.Error(), "permission denied /data/share/engine/log") {
+		t.Fatalf("version error = %v", err)
 	}
 }

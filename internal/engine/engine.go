@@ -32,9 +32,13 @@ const (
 // Version returns the engine version reported by `<binary> --version`.
 func Version(ctx context.Context, binary string) (string, error) {
 	cmd := exec.CommandContext(ctx, binary, "--version")
-	out, err := cmd.Output()
+	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", err
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			return "", err
+		}
+		return "", fmt.Errorf("%w: %s", err, Sanitize(msg))
 	}
 	return parseVersion(string(out)), nil
 }

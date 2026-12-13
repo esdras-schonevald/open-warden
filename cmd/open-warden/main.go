@@ -33,7 +33,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
-var version = "0.13.1"
+var version = "0.13.2"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -514,7 +514,7 @@ func ensureEngineMin(bin, min, feature string) error {
 	defer cancel()
 	v, err := engine.Version(ctx, bin)
 	if err != nil {
-		return fmt.Errorf("check engine version for %s: %w", feature, err)
+		return fmt.Errorf("check engine version for %s: %w\nhint: if this is a Docker run with --user, the /data volume must be writable by that UID (run as root or chown the volume)", feature, err)
 	}
 	if engine.CompareVersions(v, min) < 0 {
 		return fmt.Errorf("%s requires engine >= %s (found %s)", feature, min, v)
