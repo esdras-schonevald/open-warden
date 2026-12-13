@@ -65,6 +65,19 @@ AppImage. It is tested in a Tumbleweed container:
 sudo zypper --no-gpg-checks install ./warden-0.13.3-0.x86_64.rpm
 ```
 
+Or create a local `zypper` repository (no sudo needed to build it) and install
+by name:
+
+```bash
+./packaging/local-repo.sh 0.13.3
+sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
+sudo zypper refresh
+sudo zypper install warden
+```
+
+The generated repo sets `gpgcheck=0` because the locally built RPM is unsigned.
+Verified in a Tumbleweed container with `zypper install warden`.
+
 For `sudo zypper install warden` by name, publish the OBS package described in
 [`obs/README.md`](obs/README.md). The OBS recipe repackages the portable
 tarball and does not need a Go toolchain in the build worker.

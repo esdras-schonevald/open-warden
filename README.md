@@ -120,6 +120,19 @@ sudo zypper install warden
 
 The OBS recipe repackages the portable tarball; OBS signs the RPM.
 
+For a local repository (no OBS account), build the RPM and run the helper:
+
+```bash
+./packaging/build-rpm.sh 0.13.3 2.5.1
+./packaging/local-repo.sh 0.13.3
+sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
+sudo zypper refresh
+sudo zypper install warden
+```
+
+The local repo sets `gpgcheck=0` because the RPM is unsigned; OBS packages are
+signed.
+
 ## Quick start with Docker
 
 ```bash
