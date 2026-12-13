@@ -49,3 +49,42 @@ jobs:
             dist/Warden-*-x86_64.AppImage
             dist/Warden-*-x86_64.tar.gz
           fail_on_unmatched_files: true
+
+  rpm:
+    needs: appimage
+    runs-on: ubuntu-latest
+    container: opensuse/tumbleweed:latest
+    steps:
+      - name: Install git for checkout
+        run: zypper -n install git
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: warden-appimage
+          path: artifacts
+      - name: Install rpm-build
+        run: zypper -n install rpm-build
+      - name: Build RPM from the portable tarball
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          VERSION="${VERSION#v}"
+          TOP=/tmp/rpmbuild
+          mkdir -p "$TOP"/{SOURCES,SPECS,BUILD,BUILDROOT,RPMS,SRPMS}
+          cp "artifacts/Warden-${VERSION}-x86_64.tar.gz" "$TOP/SOURCES/"
+          cp packaging/obs/warden.spec "$TOP/SPECS/warden.spec"
+          cp packaging/rpm/warden-wrapper.sh packaging/rpm/warden.desktop packaging/rpm/warden.png packaging/rpm/ENGINE-NOTICE "$TOP/SOURCES/"
+          rpmbuild -bb --define "_topdir $TOP" --define "warden_version $VERSION" "$TOP/SPECS/warden.spec"
+          mkdir -p dist
+          find "$TOP/RPMS" -name '*.rpm' -exec cp -v {} dist/ \;
+      - name: Upload RPM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: warden-rpm
+          path: dist/warden-*.rpm
+      - name: Attach RPM to GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: dist/warden-*.rpm
+          fail_on_unmatched_files: true

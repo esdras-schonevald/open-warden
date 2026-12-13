@@ -1,0 +1,8 @@
+<services>
+  <service name="download_url">
+    <param name="host">github.com</param>
+    <param name="protocol">https</param>
+    <param name="path">/esdras-schonevald/open-warden/releases/download/v0.13.3/Warden-0.13.3-x86_64.tar.gz</param>
+    <param name="filename">Warden-0.13.3-x86_64.tar.gz</param>
+  </service>
+</services>

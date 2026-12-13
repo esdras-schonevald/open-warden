@@ -33,8 +33,8 @@ actual consumption of every delivery in `docs/STATE.md` using
 | 0.13.0 | Evaluate external Headroom/ContextMode using the 0.12.1 by-tool data; decision: defer, collect real by-tool data first | 2.5.1 | $0.50 | decided |
 | 0.13.1 | TUI: auto-follow/resize fix, scrolling and navigation hints, plan/agent mode, economy/savings visibility | 2.5.1 | $0.50 | done |
 | 0.13.2 | Fix: surface engine startup/version stderr and document Docker `/data` permissions (`--user`/volume ownership) | 2.5.1 | $0.20 | done |
-| 0.13.3 | Distribution A: self-contained AppImage + portable tarball, engine DB isolation, packaging workflow | 2.5.1 | $0.50 | done |
-| 0.14.0 | Distribution B: openSUSE RPM, `/usr/bin/warden` wrapper, vendored build, OBS home repo for `zypper install warden` | 2.5.1 | $1.00 | next |
+| 0.13.3 | Distribution A+B: AppImage/tarball, openSUSE RPM, `/usr/bin/warden` wrapper, OBS recipe; local `zypper` install tested | 2.5.1 | $0.75 | done |
+| 0.14.0 | Distribution B2: publish the OBS `home:` repo so `zypper install warden` works by name (requires OBS account) | 2.5.1 | $0.50 | next |
 
 Envelope for all milestones above: **8.5–22.5M input tokens, 0.8–2.2M output
 tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.

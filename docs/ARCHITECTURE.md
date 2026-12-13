@@ -167,8 +167,10 @@ Compaction is deterministic so repeated requests keep a stable prefix. Modes are
 - Docker image: Go binary + engine + runtime tools; `/data` for engine/state.
 - AppImage/tarball: self-contained Go binary + engine, `AppRun`/wrapper sets PATH
   and isolates the engine DB; no Docker or system package required.
-- RPM (next): same payload at `/usr/bin/open-warden`, `/usr/bin/warden` wrapper
-  and `/usr/libexec/warden/opencode`, published through OBS for `zypper`.
+- RPM: same payload at `/usr/bin/open-warden`, `/usr/bin/warden` wrapper and
+  `/usr/libexec/warden/opencode`; local `zypper` install is tested. OBS recipe
+  and tarball-based source service are in `packaging/obs`; publishing the
+  `home:` repo (by-name `zypper install warden`) is the remaining step.
 
 ## Testing strategy
 

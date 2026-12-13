@@ -95,8 +95,30 @@ APPIMAGE_EXTRACT_AND_RUN=1 warden tui -m deepseek-flash
 ```
 
 A portable `Warden-<version>-x86_64.tar.gz` is published alongside it (extract
-and use `bin/warden`); it has no FUSE dependency. RPM/zypper packaging is the
-next phase.
+and use `bin/warden`); it has no FUSE dependency.
+
+### openSUSE RPM / zypper
+
+The GitHub release also carries an RPM (same payload as the tarball):
+
+```bash
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.13.3/warden-0.13.3-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.13.3-0.x86_64.rpm
+warden tui -m deepseek-flash --budget 2.00
+```
+
+`--no-gpg-checks` is only for this unsigned locally built RPM. For
+`sudo zypper install warden` from a repository, the OBS recipe is in
+[`packaging/obs`](packaging/obs): add the `home:` repository once, then install
+by name:
+
+```bash
+sudo zypper addrepo https://download.opensuse.org/repositories/home:/<user>/openSUSE_Tumbleweed/home:<user>.repo
+sudo zypper refresh
+sudo zypper install warden
+```
+
+The OBS recipe repackages the portable tarball; OBS signs the RPM.
 
 ## Quick start with Docker
 

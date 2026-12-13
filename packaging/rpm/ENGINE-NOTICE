@@ -1,0 +1,3 @@
+This package bundles the OpenCode engine binary (MIT License).
+Upstream: https://github.com/anomalyco/opencode
+The engine is an internal implementation detail of open-warden.

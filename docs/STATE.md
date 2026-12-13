@@ -205,7 +205,7 @@ bump for this decision.
   must be writable by that UID; the README documents the one-time `chown`.
 - Added a unit test with a fake engine that exits 1 with an `EACCES` message.
 
-### 0.13.3 — AppImage and portable tarball
+### 0.13.3 — AppImage, portable tarball and openSUSE RPM
 
 - `packaging/build-appimage.sh` builds a self-contained AppImage (Go binary +
   engine 2.5.1 + AppRun) and a portable `.tar.gz` fallback.
@@ -217,6 +217,14 @@ bump for this decision.
   `v*` tag and attaches them to the GitHub release.
 - Verified locally: AppImage `--version`, `models --all`, `doctor` (engine
   2.5.1), and the tarball wrapper. The AppImage is ~127 MB.
+- `packaging/build-rpm.sh` builds `warden-0.13.3-0.x86_64.rpm` (119 MB,
+  installed size 287 MB) with `/usr/bin/warden` wrapper, `/usr/bin/open-warden`
+  and `/usr/libexec/warden/opencode`. Tested in `opensuse/tumbleweed` with
+  `zypper --no-gpg-checks install`, then `warden version` and `warden doctor`
+  (engine 2.5.1). The RPM is attached to the v0.13.3 release.
+- `packaging/obs` has the tarball-based OBS spec/service. Publishing the home:
+  repo (so `zypper install warden` works by name) requires an OBS account; that
+  is 0.14.0.
 
 ## Verification
 
@@ -287,9 +295,8 @@ bump for this decision.
 
 ## Next
 
-0.14.0 — distribution B: openSUSE RPM with the engine at `/usr/libexec/warden`,
-a `/usr/bin/warden` wrapper and an OBS `home:` repository so
-`sudo zypper install warden` works after a one-time `zypper addrepo`. Then revisit
-an optional external Headroom/ContextMode passthrough using the by-tool data.
-There is no stable 1.0 milestone; the product remains experimental. See
-`docs/ROADMAP.md`.
+0.14.0 — publish the OBS `home:` repository for `warden` so
+`sudo zypper install warden` works by name (requires an OBS account/credentials);
+the RPM and recipe are already built. Then revisit an optional external
+Headroom/ContextMode passthrough using the by-tool data. There is no stable 1.0
+milestone; the product remains experimental. See `docs/ROADMAP.md`.

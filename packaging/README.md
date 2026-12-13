@@ -49,8 +49,22 @@ build environments.
 
 ## RPM / zypper (Phase B)
 
-Next phase: an openSUSE RPM with the engine at `/usr/libexec/warden`, a
-`/usr/bin/warden` wrapper and an OBS `home:` repository so that
-`sudo zypper install warden` works after a one-time `zypper addrepo`. The RPM
-payload is the same AppDir content; Go modules must be vendored for the OBS
-build.
+`packaging/build-rpm.sh` builds an openSUSE RPM from a prebuilt Go binary and
+the pinned engine:
+
+```bash
+./packaging/build-rpm.sh 0.13.3 2.5.1
+# dist/warden-0.13.3-0.x86_64.rpm
+```
+
+The RPM installs `/usr/bin/warden` (wrapper), `/usr/bin/open-warden` and
+`/usr/libexec/warden/opencode`, with the same isolated engine DB as the
+AppImage. It is tested in a Tumbleweed container:
+
+```bash
+sudo zypper --no-gpg-checks install ./warden-0.13.3-0.x86_64.rpm
+```
+
+For `sudo zypper install warden` by name, publish the OBS package described in
+[`obs/README.md`](obs/README.md). The OBS recipe repackages the portable
+tarball and does not need a Go toolchain in the build worker.
