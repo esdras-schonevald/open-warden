@@ -376,3 +376,99 @@ func mockCodeMode(t *testing.T) *httptest.Server {
 	})
 	return httptest.NewServer(mux)
 }
+
+func TestSessionIntegrationPlanMode(t *testing.T) {
+	bin := os.Getenv("OPENCODE_BIN")
+	if bin == "" {
+		var err error
+		bin, err = exec.LookPath("opencode")
+		if err != nil {
+			t.Skip("engine binary not found")
+		}
+	}
+	ctx := context.Background()
+	version, err := engine.Version(ctx, bin)
+	if err != nil || engine.CompareVersions(version, engine.MinCodeMode) < 0 {
+		t.Skipf("plan mode requires engine >= %s (found %s)", engine.MinCodeMode, version)
+	}
+	mock := mockOpenAI(t)
+	defer mock.Close()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "share"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+
+	cfg := &config.Config{
+		EngineBin: bin,
+		Model:     "custom/fake-model",
+		Budget:    1,
+		StateFile: filepath.Join(t.TempDir(), "state.json"),
+	}
+	cfg.Defaults()
+	cfg.Run.PollInterval = 100 * time.Millisecond
+	cfg.Run.Timeout = 2 * time.Minute
+	auto := true
+	cfg.Run.AutoApprove = &auto
+	cfg.Economy.CodeMode = "full"
+
+	r, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Custom = &CustomRun{BaseURL: mock.URL, Model: "fake-model", APIKey: "x"}
+	gw, err := gateway.New(map[string]registry.Provider{
+		"custom": {ID: "custom", Name: "Custom", Upstream: mock.URL, Protocol: registry.OpenAI},
+	}, limiter.New(nil, nil), gateway.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	r.GatewayURL = gw.URL
+	r.GatewayToken = gw.Token
+
+	runCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	sess, err := r.StartSession(runCtx, Options{Prompt: "hello", Budget: 1, AgentMode: "plan"})
+	if err != nil {
+		t.Fatalf("start plan session: %v", err)
+	}
+	defer sess.Close()
+	if sess.AgentMode() != "plan" || sess.Snapshot().Agent != "plan" {
+		t.Fatalf("plan mode not selected: %q / %q", sess.AgentMode(), sess.Snapshot().Agent)
+	}
+	if err := sess.Send(runCtx, "say hello"); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	var text strings.Builder
+	deadline := time.After(45 * time.Second)
+loop:
+	for {
+		select {
+		case ev, ok := <-sess.Events():
+			if !ok {
+				break loop
+			}
+			switch ev.Kind {
+			case EventTextDelta:
+				text.WriteString(ev.Text)
+			case EventTextEnd:
+				if ev.Text != "" {
+					text.Reset()
+					text.WriteString(ev.Text)
+				}
+			case EventExecutionOK:
+				break loop
+			case EventExecutionFailed:
+				t.Fatalf("plan execution failed: %s", ev.Err)
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for plan mode")
+		}
+	}
+	if !strings.Contains(text.String(), "hello from mock") {
+		t.Fatalf("unexpected text: %q", text.String())
+	}
+}

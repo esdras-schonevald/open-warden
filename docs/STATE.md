@@ -208,8 +208,10 @@ bump for this decision.
   cleanup.
 - TUI navigation/layout: resize keeps the latest message visible, the view never
   exceeds the terminal height, PgUp/End restore follow state, `/plan` and
-  `/agent` switch modes, and the help panel lists the navigation keys. The
-  engine server's `SwitchAgent` endpoint has a unit test.
+  `/agent` switch modes, the help panel lists the navigation keys, and a mode
+  change requested during a turn is queued and applied when it ends. The engine
+  server's `SwitchAgent` endpoint has a unit test and a real-engine plan-session
+  integration test on 2.5.1.
 - Race detector on the session/UI packages: clean.
 - Economy: unit tests for ANSI/JSON, command summaries, generic truncation,
   deterministic side files, OpenAI/Anthropic body rewriting, gateway wiring and
@@ -242,9 +244,6 @@ bump for this decision.
 - Plan mode is an authorization mode, not a sandbox: it denies file-edit tools
   through the engine's `plan` agent, but shell commands still run with the
   container user's permissions and auto-approve remains on.
-- TUI plan mode uses the engine's planning agent, which denies file-edit tools;
-  it is not a sandbox, so shell commands still run with the container user's
-  permissions.
 - The TUI uses the engine's local HTTP API, documented by the engine as
   experimental. It is pinned and covered by integration tests for 2.0.29.
 - Input compaction is deterministic and conservative, but it is still lossy at

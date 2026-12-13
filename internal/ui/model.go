@@ -101,8 +101,9 @@ type Model struct {
 	// follow keeps the transcript pinned to the newest content. It is cleared
 	// only when the user scrolls up explicitly and restored by End or by
 	// sending a new turn/command.
-	follow    bool
-	agentMode string
+	follow           bool
+	agentMode        string
+	pendingAgentMode string
 
 	session   *warden.Session
 	starting  bool
@@ -285,7 +286,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.handleEvent(msg.ev)
 		m.refresh()
-		return m, waitEvent(m.session.Events())
+		cmds := []tea.Cmd{waitEvent(m.session.Events())}
+		if !m.streaming && m.pendingAgentMode != "" && m.session != nil {
+			mode := m.pendingAgentMode
+			m.pendingAgentMode = ""
+			if cmd := m.requestAgentMode(mode); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		}
+		return m, tea.Batch(cmds...)
 	case tickMsg:
 		m.refresh()
 		if m.dirty {
@@ -407,7 +416,8 @@ func (m *Model) requestAgentMode(mode string) tea.Cmd {
 		return nil
 	}
 	if m.streaming || m.starting {
-		m.addNotice("mode changes apply after the current turn")
+		m.pendingAgentMode = mode
+		m.addNotice("mode change queued; applies after the current turn")
 		return nil
 	}
 	return func() tea.Msg {
@@ -551,6 +561,7 @@ func (m *Model) command(line string) tea.Cmd {
 	case "/new":
 		old := m.session
 		m.session = nil
+		m.pendingAgentMode = ""
 		m.messages = nil
 		m.assistantIdx, m.reasoningIdx = -1, -1
 		m.toolIdx = map[string]int{}

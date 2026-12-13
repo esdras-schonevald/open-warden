@@ -250,3 +250,15 @@ func TestSidebarClippedToBody(t *testing.T) {
 		t.Fatalf("view has %d lines for a %d-line terminal", lines, m.height)
 	}
 }
+
+func TestAgentModeQueuedWhileStreaming(t *testing.T) {
+	m := testModel(t)
+	m.streaming = true
+	m.session = &warden.Session{}
+	if cmd := m.requestAgentMode("plan"); cmd != nil {
+		t.Fatal("queued mode must not return a command")
+	}
+	if m.pendingAgentMode != "plan" || m.agentMode != "agent" {
+		t.Fatalf("pending mode not queued: pending=%q current=%q", m.pendingAgentMode, m.agentMode)
+	}
+}
