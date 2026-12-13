@@ -222,9 +222,13 @@ bump for this decision.
   and `/usr/libexec/warden/opencode`. Tested in `opensuse/tumbleweed` with
   `zypper --no-gpg-checks install`, then `warden version` and `warden doctor`
   (engine 2.5.1). The RPM is attached to the v0.13.3 release.
-- `packaging/obs` has the tarball-based OBS spec/service. Publishing the home:
-  repo (so `zypper install warden` works by name) requires an OBS account; that
-  is 0.14.0.
+- `packaging/local-repo.sh` generates a local `rpm-md` repository (with
+  `gpgcheck=0`, since the RPM is unsigned) and the README documents
+  `sudo zypper install warden` from it. Verified end-to-end in a Tumbleweed
+  container.
+- `packaging/obs` has the tarball-based OBS spec/service. Publishing the public
+  `home:` repo (so `zypper install warden` works by name everywhere) requires
+  an OBS account; that is 0.14.0.
 
 ## Verification
 
