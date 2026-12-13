@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version without the leading v (e.g. 0.13.4)"
+        description: "Version without the leading v (e.g. 0.14.0)"
         required: true
       tag:
         description: "Existing release tag to attach the artifacts to"

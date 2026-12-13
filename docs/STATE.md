@@ -1,15 +1,15 @@
 # Project state
 
-Last updated: 2026-12-13 (0.13.4 skills, balance, self-update and TUI polish).
+Last updated: 2026-12-13 (0.14.0 skills, balance, self-update and TUI polish).
 
 ## Current version
 
-`0.13.4` (tagged `v0.13.4`; the 0.13.0 external-integration evaluation remains a
+`0.14.0` (tagged `v0.14.0`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
 
-### 0.13.4 — TUI polish, skills, balance and updates
+### 0.14.0 — TUI polish, skills, balance and updates
 
 - The TUI renders completed assistant blocks as Markdown (glamour/goldmark):
   headings, lists, links, tables and fenced code, cached per message and width.
@@ -32,6 +32,10 @@ docs-only decision without its own version bump).
   atomic AppImage replacement. Release packaging now publishes `checksums.txt`.
 - Packaging exposes only `warden`: the Go binary lives at
   `/usr/libexec/warden/open-warden` and `/usr/bin/warden` is the wrapper.
+- Correction: this delivery was first tagged `v0.13.4` to avoid colliding with
+  a reserved roadmap number. That was wrong under the no-reserved-tags policy
+  (see `docs/ROADMAP.md`): it is a minor feature delivery, so the tag and
+  release were moved to `v0.14.0` the same day and `v0.13.4` was deleted.
 
 ### 0.9.0 — interactive interface
 
@@ -295,10 +299,10 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
-- 0.13.4: Markdown render/cache tests, skills discovery/validation/injection
+- 0.14.0: Markdown render/cache tests, skills discovery/validation/injection
   tests, balance parsing/lookup tests, and update version-compare, cache and
   install-detection tests.
-- `go build ./...`, `go vet ./...` and `go test ./...` pass on the 0.13.4 tree.
+- `go build ./...`, `go vet ./...` and `go test ./...` pass on the 0.14.0 tree.
 
 ## Known limitations
 
@@ -328,8 +332,8 @@ bump for this decision.
 
 ## Next
 
-0.14.0 — publish the OBS `home:` repository for `warden` so
+Publish the OBS `home:` repository for `warden` so
 `sudo zypper install warden` works by name (requires an OBS account/credentials);
-the RPM and recipe are already built. Then revisit an optional external
+the RPM and recipe are already built. It takes the next free tag when it ships. Then revisit an optional external
 Headroom/ContextMode passthrough using the by-tool data. There is no stable 1.0
 milestone; the product remains experimental. See `docs/ROADMAP.md`.
