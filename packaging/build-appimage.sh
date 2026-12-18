@@ -84,4 +84,7 @@ fi
 echo "==> building AppImage"
 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" -n --no-check-permissions --runtime-file "$RUNTIME" "$APPDIR" "$OUT"
 chmod +x "$OUT"
+# Keep only the newly built portable artifacts in dist/.
+find "$DIST" -maxdepth 1 -type f \( -name "Warden-*-${ARCH}.AppImage" -o -name "Warden-*-${ARCH}.tar.gz" \) \
+  ! -name "$(basename "$OUT")" ! -name "$(basename "$TARBALL")" -delete
 echo "==> AppImage: $OUT ($(du -h "$OUT" | cut -f1))"
