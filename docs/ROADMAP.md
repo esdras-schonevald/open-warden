@@ -56,6 +56,7 @@ release only while the mistake is still fresh, and record the correction in
 | 0.13.3 | Distribution A+B: AppImage/tarball, openSUSE RPM, `/usr/bin/warden` wrapper, OBS recipe; local `zypper` install tested | 2.5.1 | $0.75 | done |
 | 0.14.0 | Skills, provider balance and self-update; TUI Markdown, collapsed details and jump to latest | 2.5.1 | $1.00 | done |
 | 0.15.0 | TUI interactive question/confirm tool calls; event-stream reconnect, engine API timeouts/retries and session recovery | 2.5.1 | $1.00 | done |
+| 0.15.1 | Document lean Git workflow (`docs/GITFLOW.md`): branches, PRs, Conventional Commits, SemVer tags and release flow | 2.5.1 | — | done |
 | next | Distribution B2: publish the OBS `home:` repo so `zypper install warden` works by name (requires OBS account) | 2.5.1 | $0.50 | next |
 
 Version numbers in the first column are historical except `next`, which

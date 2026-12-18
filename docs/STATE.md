@@ -4,10 +4,16 @@ Last updated: 2026-12-18 (0.15.0 interactive tool calls and resilient TUI sessio
 
 ## Current version
 
-`0.15.0` (tagged `v0.15.0`; the 0.13.0 external-integration evaluation remains a
+`0.15.1` (tagged `v0.15.1`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.15.1 — Git workflow guide
+
+- Added `docs/GITFLOW.md` documenting the lean branch/PR flow, Conventional
+  Commits, SemVer tagging, release automation and pre-push checks. Borrowed and
+  adapted from Ensemble's `docs/GITFLOW.md`.
 
 ### 0.15.0 — interactive tools and resilient TUI sessions
 
