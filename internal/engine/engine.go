@@ -274,10 +274,17 @@ type ConfigOptions struct {
 	Skills []string
 	// Interactive loads warden's TUI tools plugin (question and confirm).
 	Interactive bool
+	// ToolTimeout and ToolRetries load the tool guard plugin that bounds
+	// engine tool execution (timeout) and retries safe read-only tools.
+	ToolTimeout time.Duration
+	ToolRetries int
 }
 
 //go:embed interactive_plugin.js
 var interactivePluginJS string
+
+//go:embed tool_guard_plugin.js
+var toolGuardPluginJS string
 
 // PrepareConfig writes a scoped engine config (subagent policy and provider
 // gateway overrides) and returns env vars plus a cleanup function.
@@ -417,7 +424,8 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 		cfg["skills"] = map[string]any{"paths": opts.Skills}
 	}
 
-	if len(cfg) == 0 && !opts.Interactive {
+	useToolGuard := opts.ToolTimeout > 0 || opts.ToolRetries > 0
+	if len(cfg) == 0 && !opts.Interactive && !useToolGuard {
 		return nil, noop, nil
 	}
 	dir, err := os.MkdirTemp("", "warden-cfg-*")
@@ -425,17 +433,35 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 		return nil, noop, err
 	}
 	cleanup := func() { os.RemoveAll(dir) }
-	if opts.Interactive {
-		pluginDir := filepath.Join(dir, "plugin")
+	var pluginDirs []string
+	writePlugin := func(name, body string) (string, error) {
+		pluginDir := filepath.Join(dir, "plugins", name)
 		if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(filepath.Join(pluginDir, "index.js"), []byte(body), 0o600); err != nil {
+			return "", err
+		}
+		return pluginDir, nil
+	}
+	if opts.Interactive {
+		pluginDir, err := writePlugin("interactive", interactivePluginJS)
+		if err != nil {
 			cleanup()
 			return nil, noop, err
 		}
-		if err := os.WriteFile(filepath.Join(pluginDir, "index.js"), []byte(interactivePluginJS), 0o600); err != nil {
+		pluginDirs = append(pluginDirs, pluginDir)
+	}
+	if useToolGuard {
+		pluginDir, err := writePlugin("toolguard", toolGuardPluginJS)
+		if err != nil {
 			cleanup()
 			return nil, noop, err
 		}
-		cfg["plugins"] = []string{pluginDir}
+		pluginDirs = append(pluginDirs, pluginDir)
+	}
+	if len(pluginDirs) > 0 {
+		cfg["plugins"] = pluginDirs
 	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
@@ -447,7 +473,14 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 		cleanup()
 		return nil, noop, err
 	}
-	return []string{"OPENCODE_CONFIG=" + path}, cleanup, nil
+	env := []string{"OPENCODE_CONFIG=" + path}
+	if opts.ToolTimeout > 0 {
+		env = append(env, fmt.Sprintf("WARDEN_TOOL_TIMEOUT_MS=%d", opts.ToolTimeout.Milliseconds()))
+	}
+	if opts.ToolRetries > 0 {
+		env = append(env, fmt.Sprintf("WARDEN_TOOL_RETRIES=%d", opts.ToolRetries))
+	}
+	return env, cleanup, nil
 }
 
 // PrepareSubagents is a compatibility wrapper around PrepareConfig.

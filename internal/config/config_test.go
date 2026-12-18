@@ -5,7 +5,7 @@ import "testing"
 func TestDefaults(t *testing.T) {
 	c := &Config{Model: "m"}
 	c.Defaults()
-	if c.Run.Timeout <= 0 || c.Run.PollInterval <= 0 || c.Run.OutputHeadroom <= 0 {
+	if c.Run.Timeout <= 0 || c.Run.ToolTimeout <= 0 || c.Run.ToolRetries <= 0 || c.Run.PollInterval <= 0 || c.Run.OutputHeadroom <= 0 {
 		t.Fatalf("defaults not applied: %+v", c.Run)
 	}
 	if !c.Run.Auto() {

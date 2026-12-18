@@ -91,6 +91,12 @@ economy:
 
 run:
   timeout: 30m
+  # Per-tool execution timeout; aborting a tool prevents a stuck internal
+  # process from blocking the session indefinitely.
+  tool_timeout: 5m
+  # Retries for read-only/idempotent tools on timeouts or transient errors.
+  # Mutating commands/edits are never retried automatically.
+  tool_retries: 1
   poll_interval: 2s
   auto_approve: true
   estimate_divisor: 4

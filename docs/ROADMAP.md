@@ -60,6 +60,7 @@ release only while the mistake is still fresh, and record the correction in
 | 0.15.2 | Align Git workflow guide with upstream: PR-only flow, all Conventional Commit prefixes, optional key, lightweight tags | 2.5.1 | — | done |
 | 0.16.0 | TUI single-line live/final tool summary with per-category done/total ratios, tokens and elapsed time | 2.5.1 | $0.50 | done |
 | 0.17.0 | TUI async prompt queue: unread/delivered styling, coalesced follow-up batch and context-budget splitting | 2.5.1 | $0.50 | done |
+| 0.18.0 | Internal tool guard: per-tool execution timeout and safe read-only retries for execute/shell/MCP tools | 2.5.1 | $0.50 | done |
 | next | Distribution B2: publish the OBS `home:` repo so `zypper install warden` works by name (requires OBS account) | 2.5.1 | $0.50 | next |
 
 Version numbers in the first column are historical except `next`, which

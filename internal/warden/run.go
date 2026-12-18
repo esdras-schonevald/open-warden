@@ -359,6 +359,8 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*report.Run, error) {
 			CodeMode:     r.Cfg.Economy.CodeMode,
 			MCP:          r.mcpServers(),
 			Skills:       skillPaths,
+			ToolTimeout:  r.Cfg.Run.ToolTimeout,
+			ToolRetries:  r.Cfg.Run.ToolRetries,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("prepare engine config: %w", err)

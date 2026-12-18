@@ -194,8 +194,8 @@ Actions workflow; a release never moves. Publish only the tag, never push
 
 ```bash
 git describe --tags --abbrev=0
-git tag v0.17.0
-git push origin v0.17.0
+git tag v0.18.0
+git push origin v0.18.0
 ```
 
 ---
