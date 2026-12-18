@@ -78,6 +78,10 @@ the user.
     cleared at turn end and reasoning is hidden. `Ctrl+O` or `/details`
     expands live tool details during a turn. Scrolling up shows a clickable
     “jump to latest” bar.
+21. TUI follow-up messages can be queued while a turn is running: unread
+    messages are dimmed with a `queued` badge and turn blue once sent; multiple
+    queued messages are coalesced into one prompt (oldest batch first when the
+    context budget is exceeded) so the agent catches up in one request.
 
 ## Project docs
 
@@ -97,9 +101,9 @@ the user.
 Download `Warden-<version>-x86_64.AppImage` from the GitHub release, then:
 
 ```bash
-chmod +x Warden-0.16.0-x86_64.AppImage
+chmod +x Warden-0.17.0-x86_64.AppImage
 mkdir -p ~/.local/bin
-mv Warden-0.16.0-x86_64.AppImage ~/.local/bin/warden
+mv Warden-0.17.0-x86_64.AppImage ~/.local/bin/warden
 
 warden tui -m deepseek-flash --budget 2.00
 warden run -m deepseek-flash "Fix the failing tests"
@@ -121,8 +125,8 @@ and use `bin/warden`); it has no FUSE dependency.
 The GitHub release also carries an RPM (same payload as the tarball):
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.16.0/warden-0.16.0-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.16.0-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.17.0/warden-0.17.0-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.17.0-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 
@@ -142,8 +146,8 @@ The OBS recipe repackages the portable tarball; OBS signs the RPM.
 For a local repository (no OBS account), build the RPM and run the helper:
 
 ```bash
-./packaging/build-rpm.sh 0.16.0 2.5.1
-./packaging/local-repo.sh 0.16.0
+./packaging/build-rpm.sh 0.17.0 2.5.1
+./packaging/local-repo.sh 0.17.0
 sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
 sudo zypper refresh
 sudo zypper install warden
@@ -449,6 +453,13 @@ description: Use when about to edit Go code, before changing files.
   live line becomes the final summary and the detail buffer is cleared at turn
   end. `Ctrl+O` or `/details` expands live tool details; reasoning is hidden by
   default.
+- **Async prompt queue**: while a turn is running, `Enter` queues follow-up
+  text instead of blocking. Queued messages render dimmed gray with a
+  `queued` badge and switch to the blue delivered style once sent. Multiple
+  queued messages are joined with blank lines into one prompt; when they
+  exceed the available context budget the oldest batch is sent first and the
+  rest stay queued for the next sequence. Slash commands remain unavailable
+  while a turn is running.
 - **Session budget**: `--budget` is enforced across the session; when it is not
   set, the provider balance is used when available, otherwise the default is
   US$ 2.00. `/balance` refreshes the reading and `/budget` changes the limit.

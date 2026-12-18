@@ -50,6 +50,8 @@ const (
 type message struct {
 	role       role
 	text       string
+	delivery   string
+	queueID    uint64
 	toolID     string
 	toolName   string
 	toolInput  string
@@ -68,7 +70,10 @@ type sessionStartedMsg struct {
 	err     error
 }
 
-type sentMsg struct{ err error }
+type sentMsg struct {
+	err    error
+	queued []queuedPrompt
+}
 type interruptMsg struct{ err error }
 type commandDoneMsg struct {
 	text string
@@ -132,6 +137,8 @@ type Model struct {
 	toolDetails  []message
 	toolIdx      map[string]int
 	turn         *turnTools
+	queue        []queuedPrompt
+	nextQueueID  uint64
 
 	// follow keeps the transcript pinned to the newest content. It is cleared
 	// only when the user scrolls up explicitly and restored by End or by
@@ -339,10 +346,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, waitEvent(m.session.Events())
 	case sentMsg:
 		if msg.err != nil {
+			if len(msg.queued) > 0 {
+				m.queue = append(append([]queuedPrompt(nil), msg.queued...), m.queue...)
+			}
 			m.streaming = false
 			m.status = "error"
 			m.finishTurn("error")
 			m.addError(msg.err.Error())
+		} else if len(msg.queued) > 0 {
+			ids := make([]uint64, 0, len(msg.queued))
+			for _, q := range msg.queued {
+				ids = append(ids, q.id)
+			}
+			m.markDelivery(ids, "sent")
+			m.render()
 		}
 		return m, nil
 	case interruptMsg:
@@ -375,6 +392,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleEvent(msg.ev)
 		m.refresh()
 		cmds := []tea.Cmd{waitEvent(m.session.Events())}
+		if !m.streaming && len(m.queue) > 0 && m.session != nil {
+			if cmd := m.startQueuedTurn(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		}
 		if !m.streaming && m.pendingAgentMode != "" && m.session != nil {
 			mode := m.pendingAgentMode
 			m.pendingAgentMode = ""
@@ -504,6 +526,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+l":
 		m.messages = nil
 		m.assistantIdx, m.reasoningIdx = -1, -1
+		m.queue = nil
 		m.resetTurn()
 		m.follow = true
 		m.render()
@@ -523,8 +546,8 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.interaction != nil {
 			return m, m.submitInteraction()
 		}
-		if m.starting || m.streaming {
-			return m, nil
+		if m.starting || m.streaming || len(m.queue) > 0 {
+			return m, m.submitQueued()
 		}
 		return m, m.submit()
 	case "home":
@@ -738,6 +761,7 @@ func (m *Model) command(line string) tea.Cmd {
 	case "/clear":
 		m.messages = nil
 		m.assistantIdx, m.reasoningIdx = -1, -1
+		m.queue = nil
 		m.resetTurn()
 		m.render()
 		return nil
@@ -808,6 +832,7 @@ func (m *Model) command(line string) tea.Cmd {
 		m.clearInteraction()
 		m.messages = nil
 		m.assistantIdx, m.reasoningIdx = -1, -1
+		m.queue = nil
 		m.resetTurn()
 		m.streaming, m.starting, m.canRetry = false, false, false
 		m.status = "idle"
@@ -831,16 +856,14 @@ func (m *Model) handleEvent(ev warden.SessionEvent) {
 		m.assistantIdx = -1
 	case warden.EventTextDelta:
 		if m.assistantIdx < 0 || m.assistantIdx >= len(m.messages) || m.messages[m.assistantIdx].role != roleAssistant {
-			m.messages = append(m.messages, message{role: roleAssistant})
-			m.assistantIdx = len(m.messages) - 1
+			m.assistantIdx = m.appendTranscript(message{role: roleAssistant})
 		}
 		msg := &m.messages[m.assistantIdx]
 		msg.text += ev.Text
 		msg.rendered = ""
 	case warden.EventTextEnd:
 		if m.assistantIdx < 0 || m.assistantIdx >= len(m.messages) || m.messages[m.assistantIdx].role != roleAssistant {
-			m.messages = append(m.messages, message{role: roleAssistant, text: ev.Text})
-			m.assistantIdx = len(m.messages) - 1
+			m.assistantIdx = m.appendTranscript(message{role: roleAssistant, text: ev.Text})
 		} else if ev.Text != "" {
 			m.messages[m.assistantIdx].text = ev.Text
 		}
@@ -852,14 +875,12 @@ func (m *Model) handleEvent(ev warden.SessionEvent) {
 		m.reasoningIdx = -1
 	case warden.EventReasoningDelta:
 		if m.reasoningIdx < 0 || m.reasoningIdx >= len(m.messages) || m.messages[m.reasoningIdx].role != roleReasoning {
-			m.messages = append(m.messages, message{role: roleReasoning})
-			m.reasoningIdx = len(m.messages) - 1
+			m.reasoningIdx = m.appendTranscript(message{role: roleReasoning})
 		}
 		m.messages[m.reasoningIdx].text += ev.Text
 	case warden.EventReasoningEnd:
 		if m.reasoningIdx < 0 {
-			m.messages = append(m.messages, message{role: roleReasoning, text: ev.Text})
-			m.reasoningIdx = len(m.messages) - 1
+			m.reasoningIdx = m.appendTranscript(message{role: roleReasoning, text: ev.Text})
 		} else if ev.Text != "" {
 			m.messages[m.reasoningIdx].text = ev.Text
 		}
@@ -1182,7 +1203,7 @@ func (m *Model) addNotice(text string) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	m.messages = append(m.messages, message{role: roleNotice, text: text})
+	m.appendTranscript(message{role: roleNotice, text: text})
 	m.render()
 }
 
@@ -1190,7 +1211,7 @@ func (m *Model) addError(text string) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	m.messages = append(m.messages, message{role: roleError, text: text})
+	m.appendTranscript(message{role: roleError, text: text})
 	m.render()
 }
 

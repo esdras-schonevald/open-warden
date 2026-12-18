@@ -287,7 +287,7 @@ func (m *Model) finishTurn(outcome string) {
 			status = "warn"
 		}
 		body := formatTurnBody(t, m.turnTokens(), time.Since(t.Started))
-		m.messages = append(m.messages, message{role: roleToolSummary, toolStatus: status, text: body})
+		m.appendTranscript(message{role: roleToolSummary, toolStatus: status, text: body})
 	}
 	m.resetTurn()
 }

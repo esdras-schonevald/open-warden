@@ -20,6 +20,7 @@ var (
 	styleDim     = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 	styleFaint   = lipgloss.NewStyle().Foreground(lipgloss.Color("238"))
 	styleUser    = lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Bold(true)
+	styleQueued  = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
 	styleWarden  = lipgloss.NewStyle().Foreground(lipgloss.Color("42")).Bold(true)
 	styleReason  = lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Italic(true)
 	styleTool    = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
@@ -312,6 +313,9 @@ func (m *Model) inputStatus() string {
 	if m.lastStep != "" && m.streaming {
 		text += " · " + m.lastStep
 	}
+	if n := len(m.queue); n > 0 {
+		text += " · " + queueStatusText(n)
+	}
 	if !m.follow {
 		below := m.vp.TotalLineCount() - (m.vp.YOffset + m.vp.Height)
 		if below < 0 {
@@ -371,7 +375,11 @@ func (m *Model) transcriptContent(width int) string {
 func (m *Model) renderMessage(msg *message, width int) string {
 	switch msg.role {
 	case roleUser:
-		return styleUser.Render("› you") + "\n" + indent(wrapText(msg.text, width-2), "  ")
+		if msg.delivery == "queued" {
+			return styleQueued.Render("│ you · queued") + "\n" +
+				styleQueued.Render(indent(wrapText(msg.text, max(1, width-4)), "│ "))
+		}
+		return styleUser.Render("▌ you") + "\n" + indent(wrapText(msg.text, width-2), "  ")
 	case roleAssistant:
 		if strings.TrimSpace(msg.text) == "" {
 			return ""

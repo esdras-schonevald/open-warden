@@ -1,13 +1,29 @@
 # Project state
 
-Last updated: 2026-12-18 (0.16.0 single-line TUI tool summaries).
+Last updated: 2026-12-18 (0.17.0 async TUI prompt queue).
 
 ## Current version
 
-`0.16.0` (tagged `v0.16.0`; the 0.13.0 external-integration evaluation remains a
+`0.17.0` (tagged `v0.17.0`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.17.0 — async TUI prompt queue
+
+- The TUI now accepts follow-up messages while a turn is running instead of
+  blocking Enter. Unread messages render dimmed gray with a `queued` badge and
+  switch to the vivid blue delivered style once the send succeeds; the input
+  status shows the pending count.
+- Multiple queued messages are coalesced in order into one prompt joined by
+  blank lines, saving requests. If the combined batch exceeds the available
+  context budget (configured context window or the model's context, minus
+  output reserve), the oldest messages that fit are sent first and the newest
+  stay queued for the next sequence; a single oversized message is still sent
+  alone so the queue cannot stall.
+- Send failures restore the batch at the front of the queue without losing the
+  messages. `question`/`confirm` interactions keep priority over the queue,
+  and slash commands remain blocked while a turn is running.
 
 ### 0.16.0 — single-line TUI tool summaries
 
@@ -340,6 +356,8 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.17.0: prompt queue batching/splitting/priority, unread/delivered styling
+  and send-failure restore tests.
 - 0.16.0: tool summary category/ratio/grammar, live line, failure/interruption
   and detail cleanup tests.
 - 0.15.0: interactive question/confirm panel, engine plugin and form API tests;
