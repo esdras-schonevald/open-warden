@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -154,6 +155,49 @@ func TestPrepareConfigDisablesTools(t *testing.T) {
 	}
 	if _, ok := doc.Agent["explore"]; !ok {
 		t.Fatalf("subagent tools not disabled: %s", string(raw))
+	}
+}
+
+func TestPrepareConfigInteractivePlugin(t *testing.T) {
+	env, cleanup, err := PrepareConfig(ConfigOptions{Interactive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var path string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "OPENCODE_CONFIG=") {
+			path = strings.TrimPrefix(kv, "OPENCODE_CONFIG=")
+		}
+	}
+	if path == "" {
+		t.Fatal("config path missing")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Plugins []string `json:"plugins"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Plugins) != 1 {
+		t.Fatalf("plugin path missing: %s", raw)
+	}
+	pluginFile := filepath.Join(doc.Plugins[0], "index.js")
+	js, err := os.ReadFile(pluginFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`name: "question"`, `name: "confirm"`, "only_options"} {
+		if !strings.Contains(string(js), want) {
+			t.Fatalf("plugin missing %q", want)
+		}
+	}
+	cleanup()
+	if _, err := os.Stat(doc.Plugins[0]); !os.IsNotExist(err) {
+		t.Fatalf("cleanup did not remove plugin dir: %v", err)
 	}
 }
 

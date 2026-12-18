@@ -332,6 +332,21 @@ func TestDisabledToolsCodeModeAndImage(t *testing.T) {
 	}
 }
 
+func TestDisabledToolsInteractiveKeepsQuestion(t *testing.T) {
+	cfg := &config.Config{Model: "qwen-coder-30b", StateFile: t.TempDir() + "/state.json"}
+	cfg.Defaults()
+	r := &Runner{Cfg: cfg}
+	if !containsTool(r.disabledTools(), "question") {
+		t.Fatal("one-shot runs should disable question")
+	}
+	if containsTool(r.disabledToolsFor(true), "question") {
+		t.Fatal("interactive sessions should keep question enabled")
+	}
+	if !containsTool(r.disabledToolsFor(true), "execute") {
+		t.Fatal("interactive sessions should still apply other disabled tools")
+	}
+}
+
 func containsTool(list []string, want string) bool {
 	for _, tool := range list {
 		if tool == want {

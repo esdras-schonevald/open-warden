@@ -135,6 +135,9 @@ type Model struct {
 	agentMode        string
 	pendingAgentMode string
 
+	interaction          *warden.Interaction
+	interactionClickRows map[int]string
+
 	session   *warden.Session
 	starting  bool
 	streaming bool
@@ -291,9 +294,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 	case tea.MouseMsg:
-		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && m.jumpBarClicked(msg.Y) {
-			m.jumpToLatest()
-			return m, nil
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
+			if m.jumpBarClicked(msg.Y) {
+				m.jumpToLatest()
+				return m, nil
+			}
+			if cmd, ok := m.handleInteractionClick(msg.X, msg.Y); ok {
+				return m, cmd
+			}
 		}
 		var cmd tea.Cmd
 		m.vp, cmd = m.vp.Update(msg)
@@ -440,6 +448,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.interaction != nil && m.interaction.Kind == "question" && !m.interaction.AllowText {
+		key := msg.String()
+		if key != "esc" && key != "ctrl+c" && key != "enter" {
+			if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
+				idx := int(key[0] - '1')
+				if idx < len(m.interaction.Options) {
+					return m, m.answerInteractionOption(idx)
+				}
+			}
+			return m, nil
+		}
+	}
 	switch msg.String() {
 	case "ctrl+c":
 		m.quitting = true
@@ -483,6 +503,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "enter":
+		if m.interaction != nil {
+			return m, m.submitInteraction()
+		}
 		if m.starting || m.streaming {
 			return m, nil
 		}
@@ -635,7 +658,7 @@ func (m *Model) command(line string) tea.Cmd {
 		return tea.Quit
 	case "/help", "/?":
 		m.addNotice(strings.Join([]string{
-			"commands: /model <alias> · /budget <usd> · /balance · /cost · /context · /skills · /details · /update · /clear · /new · /quit",
+			"commands: /model <alias> · /budget <usd> · /balance · /cost · /context · /skills · /details · /cancel · /update · /clear · /new · /quit",
 			"modes: /plan (edits denied) · /agent (edits allowed) · shift+tab toggles",
 			"details: ctrl+o toggles reasoning and tool input/output",
 			"scroll: pgup/pgdown · ctrl+u/ctrl+d half page · shift+up/down line · home/end · mouse wheel",
@@ -646,6 +669,8 @@ func (m *Model) command(line string) tea.Cmd {
 		return m.requestAgentMode("plan")
 	case "/agent", "/build":
 		return m.requestAgentMode("agent")
+	case "/cancel":
+		return m.cancelInteraction()
 	case "/mode":
 		if arg == "" {
 			m.addNotice("mode: " + m.agentMode)
@@ -762,6 +787,7 @@ func (m *Model) command(line string) tea.Cmd {
 		old := m.session
 		m.session = nil
 		m.pendingAgentMode = ""
+		m.clearInteraction()
 		m.messages = nil
 		m.assistantIdx, m.reasoningIdx = -1, -1
 		m.toolIdx = map[string]int{}
@@ -862,20 +888,30 @@ func (m *Model) handleEvent(ev warden.SessionEvent) {
 		m.streaming = false
 		m.status = "idle"
 		m.canRetry = false
+		m.clearInteraction()
 	case warden.EventExecutionFailed:
 		m.streaming = false
 		m.status = "error"
 		m.canRetry = true
+		m.clearInteraction()
 		m.addError(ev.Err)
 	case warden.EventInterrupted:
 		m.streaming = false
 		m.status = "interrupted"
+		m.clearInteraction()
 		m.addNotice("turn interrupted")
 	case warden.EventBudget:
 		m.streaming = false
 		m.status = "budget_exceeded"
 		m.canRetry = false
+		m.clearInteraction()
 		m.addError(ev.Text)
+	case warden.EventInteraction:
+		m.showInteraction(ev.Interaction)
+	case warden.EventInteractionResolved:
+		if m.interaction != nil && (ev.FormID == "" || m.interaction.ID == ev.FormID) {
+			m.clearInteraction()
+		}
 	case warden.EventNotice:
 		m.addNotice(ev.Text)
 	}

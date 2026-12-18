@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -318,6 +319,21 @@ func (s *Server) ReplyPermission(ctx context.Context, sessionID, requestID, deci
 	}
 	body := map[string]any{"decision": decision}
 	return s.do(ctx, http.MethodPost, "/api/session/"+sessionID+"/permission/"+requestID+"/reply", body, nil)
+}
+
+// ReplyForm answers a pending session form (question or confirm).
+func (s *Server) ReplyForm(ctx context.Context, sessionID, formID string, answer map[string]any) error {
+	body := map[string]any{"answer": answer}
+	return s.do(ctx, http.MethodPost, "/api/session/"+url.PathEscape(sessionID)+"/form/"+url.PathEscape(formID)+"/reply", body, nil)
+}
+
+// CancelForm dismisses a pending session form, optionally with a reason.
+func (s *Server) CancelForm(ctx context.Context, sessionID, formID, message string) error {
+	path := "/api/session/" + url.PathEscape(sessionID) + "/form/" + url.PathEscape(formID)
+	if strings.TrimSpace(message) != "" {
+		path += "?message=" + url.QueryEscape(message)
+	}
+	return s.do(ctx, http.MethodDelete, path, nil, nil)
 }
 
 // DeleteSession removes a session and its children.

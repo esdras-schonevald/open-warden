@@ -386,6 +386,92 @@ func TestAgentModeCommands(t *testing.T) {
 	}
 }
 
+func TestInteractionQuestionPanelAndClick(t *testing.T) {
+	m := testModel(t)
+	inter := &warden.Interaction{
+		ID:        "frm_1",
+		Kind:      "question",
+		Title:     "Language",
+		Message:   "Which language?",
+		AllowText: true,
+		Options: []warden.QuestionOption{
+			{Value: "Go", Label: "Go", Description: "Go language"},
+			{Value: "Rust", Label: "Rust", Description: "Rust language"},
+		},
+	}
+	m.handleEvent(warden.SessionEvent{Kind: warden.EventInteraction, Interaction: inter})
+	if m.interaction == nil {
+		t.Fatal("interaction not set")
+	}
+	view := m.View()
+	for _, want := range []string{"Language", "Which language?", "Go", "Rust", "type your own answer"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("question view missing %q: %s", want, view)
+		}
+	}
+	if lines := strings.Count(view, "\n") + 1; lines > m.height {
+		t.Fatalf("question view has %d lines for %d rows", lines, m.height)
+	}
+	var optionY int = -1
+	for y, line := range strings.Split(view, "\n") {
+		if strings.Contains(line, "Rust") {
+			optionY = y
+			break
+		}
+	}
+	if optionY < 0 {
+		t.Fatal("Rust option line not found")
+	}
+	if got := m.interactionClickRows[optionY]; got != "option:1" {
+		t.Fatalf("click row %d = %q, want option:1", optionY, got)
+	}
+	m.ta.SetValue("Ruby")
+	m.submitInteraction()
+	if m.interaction != nil {
+		t.Fatal("answered interaction was not cleared")
+	}
+}
+
+func TestInteractionOnlyOptionsAndConfirmPanel(t *testing.T) {
+	m := testModel(t)
+	m.handleEvent(warden.SessionEvent{Kind: warden.EventInteraction, Interaction: &warden.Interaction{
+		ID: "frm_only", Kind: "question", Title: "Mode", Message: "Pick one", AllowText: false,
+		Options: []warden.QuestionOption{{Value: "Fast", Label: "Fast"}, {Value: "Safe", Label: "Safe"}},
+	}})
+	view := m.View()
+	if strings.Contains(view, "type your own answer") {
+		t.Fatalf("only-options question should not allow text: %q", view)
+	}
+	if !strings.Contains(view, "click an option or press 1-3") {
+		t.Fatalf("only-options hint missing: %q", view)
+	}
+	m.clearInteraction()
+	m.handleEvent(warden.SessionEvent{Kind: warden.EventInteraction, Interaction: &warden.Interaction{
+		ID: "frm_confirm", Kind: "confirm", Title: "Confirmation", Message: "Start implementation?",
+	}})
+	confirmView := m.View()
+	if !strings.Contains(confirmView, "Start implementation?") || !strings.Contains(confirmView, "Confirm") {
+		t.Fatalf("confirm panel missing text/button: %q", confirmView)
+	}
+	if strings.Contains(confirmView, "type your own answer") {
+		t.Fatalf("confirm panel should not show free-text answer: %q", confirmView)
+	}
+	var confirmY int = -1
+	for y, action := range m.interactionClickRows {
+		if action == "confirm" {
+			confirmY = y
+			break
+		}
+	}
+	if confirmY < 0 {
+		t.Fatal("confirm click row missing")
+	}
+	lines := strings.Split(confirmView, "\n")
+	if confirmY >= len(lines) || !strings.Contains(lines[confirmY], "Confirm") {
+		t.Fatalf("confirm row %d does not point at the button: %q", confirmY, lines[confirmY])
+	}
+}
+
 func TestSidebarClippedToBody(t *testing.T) {
 	m := testModel(t)
 	m.width, m.height = 90, 24

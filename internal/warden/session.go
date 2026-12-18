@@ -28,43 +28,66 @@ const DefaultSessionBudget = 2.00
 type SessionEventKind string
 
 const (
-	EventTextStart       SessionEventKind = "text_start"
-	EventTextDelta       SessionEventKind = "text_delta"
-	EventTextEnd         SessionEventKind = "text_end"
-	EventReasoningStart  SessionEventKind = "reasoning_start"
-	EventReasoningDelta  SessionEventKind = "reasoning_delta"
-	EventReasoningEnd    SessionEventKind = "reasoning_end"
-	EventToolStart       SessionEventKind = "tool_start"
-	EventToolInput       SessionEventKind = "tool_input"
-	EventToolCall        SessionEventKind = "tool_call"
-	EventToolSuccess     SessionEventKind = "tool_success"
-	EventToolFailed      SessionEventKind = "tool_failed"
-	EventStepStarted     SessionEventKind = "step_started"
-	EventStepEnded       SessionEventKind = "step_ended"
-	EventUsage           SessionEventKind = "usage"
-	EventExecutionStart  SessionEventKind = "execution_started"
-	EventExecutionOK     SessionEventKind = "execution_succeeded"
-	EventExecutionFailed SessionEventKind = "execution_failed"
-	EventInterrupted     SessionEventKind = "interrupted"
-	EventBudget          SessionEventKind = "budget_exceeded"
-	EventNotice          SessionEventKind = "notice"
+	EventTextStart           SessionEventKind = "text_start"
+	EventTextDelta           SessionEventKind = "text_delta"
+	EventTextEnd             SessionEventKind = "text_end"
+	EventReasoningStart      SessionEventKind = "reasoning_start"
+	EventReasoningDelta      SessionEventKind = "reasoning_delta"
+	EventReasoningEnd        SessionEventKind = "reasoning_end"
+	EventToolStart           SessionEventKind = "tool_start"
+	EventToolInput           SessionEventKind = "tool_input"
+	EventToolCall            SessionEventKind = "tool_call"
+	EventToolSuccess         SessionEventKind = "tool_success"
+	EventToolFailed          SessionEventKind = "tool_failed"
+	EventStepStarted         SessionEventKind = "step_started"
+	EventStepEnded           SessionEventKind = "step_ended"
+	EventUsage               SessionEventKind = "usage"
+	EventExecutionStart      SessionEventKind = "execution_started"
+	EventExecutionOK         SessionEventKind = "execution_succeeded"
+	EventExecutionFailed     SessionEventKind = "execution_failed"
+	EventInterrupted         SessionEventKind = "interrupted"
+	EventBudget              SessionEventKind = "budget_exceeded"
+	EventInteraction         SessionEventKind = "interaction"
+	EventInteractionResolved SessionEventKind = "interaction_resolved"
+	EventNotice              SessionEventKind = "notice"
 )
+
+// QuestionOption is one clickable option in an interaction.
+type QuestionOption struct {
+	Value       string
+	Label       string
+	Description string
+}
+
+// Interaction is a pending prompt from an interactive tool call: either a
+// "question" with 2-3 options (plus an optional free-text answer) or a
+// "confirm" request rendered as a confirm button.
+type Interaction struct {
+	ID        string
+	Kind      string
+	Title     string
+	Message   string
+	Options   []QuestionOption
+	AllowText bool
+}
 
 // SessionEvent is a UI-facing event from an interactive session. Engine
 // specifics (SSE field names, HTTP) never leave this package.
 type SessionEvent struct {
-	Kind      SessionEventKind
-	SessionID string
-	MessageID string
-	Text      string
-	ToolID    string
-	ToolName  string
-	ToolInput string
-	ToolOK    bool
-	Model     string
-	Cost      float64
-	Tokens    usage.Totals
-	Err       string
+	Kind        SessionEventKind
+	SessionID   string
+	MessageID   string
+	Text        string
+	ToolID      string
+	ToolName    string
+	ToolInput   string
+	ToolOK      bool
+	Model       string
+	Cost        float64
+	Tokens      usage.Totals
+	Err         string
+	Interaction *Interaction
+	FormID      string
 }
 
 // ModelWindow pairs a model alias with its live rate-limit windows.
@@ -260,11 +283,12 @@ func (r *Runner) prepareEngineConfig(primary, workdir string) ([]string, func(),
 		Subagents:    pol,
 		Providers:    r.providerOverrides(),
 		Economy:      &r.Cfg.Economy,
-		DisableTools: r.disabledTools(),
+		DisableTools: r.disabledToolsFor(true),
 		ImageModel:   r.engineImageModel(),
 		CodeMode:     r.Cfg.Economy.CodeMode,
 		MCP:          r.mcpServers(),
 		Skills:       skillPaths,
+		Interactive:  true,
 	})
 }
 
@@ -463,6 +487,34 @@ func publicAgentMode(agent string) string {
 		return "plan"
 	}
 	return "agent"
+}
+
+// ReplyInteraction answers a pending question or confirm prompt.
+func (s *Session) ReplyInteraction(ctx context.Context, formID string, answer map[string]any) error {
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return errors.New("session is closed")
+	}
+	if strings.TrimSpace(formID) == "" {
+		return errors.New("missing interaction id")
+	}
+	return s.server.ReplyForm(ctx, s.ID, formID, answer)
+}
+
+// CancelInteraction dismisses a pending question or confirm prompt.
+func (s *Session) CancelInteraction(ctx context.Context, formID, reason string) error {
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return errors.New("session is closed")
+	}
+	if strings.TrimSpace(formID) == "" {
+		return errors.New("missing interaction id")
+	}
+	return s.server.CancelForm(ctx, s.ID, formID, reason)
 }
 
 // Snapshot returns a consistent view for the UI.
@@ -765,9 +817,83 @@ func (s *Session) handle(ev engineserver.Event) {
 		} else {
 			s.emit(SessionEvent{Kind: EventNotice, Text: "permission requested: " + d.Action})
 		}
+	case "form.created":
+		s.handleFormCreated(ev.Data)
+	case "form.replied":
+		var d struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		s.emit(SessionEvent{Kind: EventInteractionResolved, FormID: d.ID})
+	case "form.cancelled":
+		var d struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		s.emit(SessionEvent{Kind: EventInteractionResolved, FormID: d.ID, Text: "cancelled"})
 	case "session.compaction.started", "session.compaction.ended":
 		s.emit(SessionEvent{Kind: EventNotice, Text: "context compaction " + strings.TrimPrefix(ev.Type, "session.compaction.")})
 	}
+}
+
+func (s *Session) handleFormCreated(raw json.RawMessage) {
+	var d struct {
+		Form struct {
+			ID        string         `json:"id"`
+			SessionID string         `json:"sessionID"`
+			Title     string         `json:"title"`
+			Metadata  map[string]any `json:"metadata"`
+			Fields    []struct {
+				Key         string `json:"key"`
+				Title       string `json:"title"`
+				Description string `json:"description"`
+				Type        string `json:"type"`
+				Custom      bool   `json:"custom"`
+				Options     []struct {
+					Value       string `json:"value"`
+					Label       string `json:"label"`
+					Description string `json:"description"`
+				} `json:"options"`
+			} `json:"fields"`
+		} `json:"form"`
+	}
+	if err := json.Unmarshal(raw, &d); err != nil || d.Form.ID == "" {
+		return
+	}
+	if d.Form.SessionID != "" && d.Form.SessionID != s.ID {
+		return
+	}
+	kind, _ := d.Form.Metadata["kind"].(string)
+	if kind != "question" && kind != "confirm" {
+		return
+	}
+	if len(d.Form.Fields) == 0 {
+		return
+	}
+	field := d.Form.Fields[0]
+	interaction := &Interaction{
+		ID:      d.Form.ID,
+		Kind:    kind,
+		Title:   field.Title,
+		Message: field.Description,
+	}
+	if interaction.Title == "" {
+		interaction.Title = d.Form.Title
+	}
+	if interaction.Message == "" {
+		interaction.Message = d.Form.Title
+	}
+	if kind == "question" {
+		for _, o := range field.Options {
+			interaction.Options = append(interaction.Options, QuestionOption{
+				Value:       o.Value,
+				Label:       o.Label,
+				Description: o.Description,
+			})
+		}
+		interaction.AllowText = field.Custom
+	}
+	s.emit(SessionEvent{Kind: EventInteraction, Interaction: interaction})
 }
 
 func (s *Session) currentModel() string {

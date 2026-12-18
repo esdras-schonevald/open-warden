@@ -430,6 +430,11 @@ description: Use when about to edit Go code, before changing files.
 - **Plan and agent modes**: `Shift+Tab` toggles them, and `/plan` or `/agent`
   selects one explicitly. Plan mode uses the engine's planning agent, which
   denies file edits; agent mode allows them.
+- **Interactive tool calls**: the TUI exposes `question` and `confirm` to the
+  agent. `question` asks one question with 2-3 clickable options plus a
+  free-text answer (disabled when the agent passes `--only-options` /
+  `only_options`). `confirm` shows a clickable confirmation button before an
+  implementation starts. Use `/cancel` to dismiss a pending prompt.
 - **Consumption panel** with budget used, remaining and percentage, tokens
   (input/output/reasoning/cache/total), requests, per-model cost, proactive
   rate-limit windows, gateway counters, the active economy/compaction mode and
@@ -488,7 +493,8 @@ with the container user's permissions. The same flags as `run` apply,
 except `--json`, `--quiet`, `--prompt-file`, `--report-file` and `--timeout`.
 
 Commands inside the interface: `/model <alias>`, `/budget <usd>`, `/cost`,
-`/context`, `/plan`, `/agent`, `/mode`, `/clear`, `/new`, `/help`, `/quit`.
+`/context`, `/plan`, `/agent`, `/mode`, `/cancel`, `/clear`, `/new`, `/help`,
+`/quit`.
 
 ## Usage examples
 

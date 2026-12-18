@@ -33,6 +33,29 @@ func TestEnvWithOverrides(t *testing.T) {
 	}
 }
 
+func TestReplyAndCancelForm(t *testing.T) {
+	var method, path, query, body string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		method, path, query, body = r.Method, r.URL.Path, r.URL.RawQuery, string(raw)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer ts.Close()
+	s := &Server{URL: ts.URL, Password: "secret", client: ts.Client()}
+	if err := s.ReplyForm(context.Background(), "ses_1", "frm_1", map[string]any{"q0": "Go"}); err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/api/session/ses_1/form/frm_1/reply" || !strings.Contains(body, `"q0":"Go"`) {
+		t.Fatalf("unexpected reply: %s %s %s", method, path, body)
+	}
+	if err := s.CancelForm(context.Background(), "ses_1", "frm_1", "dismissed by user"); err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodDelete || path != "/api/session/ses_1/form/frm_1" || !strings.Contains(query, "dismissed") {
+		t.Fatalf("unexpected cancel: %s %s %s", method, path, query)
+	}
+}
+
 func TestSwitchAgent(t *testing.T) {
 	var gotMethod, gotPath, gotBody string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

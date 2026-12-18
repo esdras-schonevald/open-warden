@@ -8,6 +8,7 @@ package engine
 import (
 	"bufio"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -271,7 +272,12 @@ type ConfigOptions struct {
 	// Skills lists extra directories for native SKILL.md discovery. The
 	// engine loads a skill body only when the model invokes it.
 	Skills []string
+	// Interactive loads warden's TUI tools plugin (question and confirm).
+	Interactive bool
 }
+
+//go:embed interactive_plugin.js
+var interactivePluginJS string
 
 // PrepareConfig writes a scoped engine config (subagent policy and provider
 // gateway overrides) and returns env vars plus a cleanup function.
@@ -411,23 +417,37 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 		cfg["skills"] = map[string]any{"paths": opts.Skills}
 	}
 
-	if len(cfg) == 0 {
+	if len(cfg) == 0 && !opts.Interactive {
 		return nil, noop, nil
-	}
-	raw, err := json.Marshal(cfg)
-	if err != nil {
-		return nil, noop, err
 	}
 	dir, err := os.MkdirTemp("", "warden-cfg-*")
 	if err != nil {
 		return nil, noop, err
 	}
-	path := filepath.Join(dir, "engine.json")
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		os.RemoveAll(dir)
+	cleanup := func() { os.RemoveAll(dir) }
+	if opts.Interactive {
+		pluginDir := filepath.Join(dir, "plugin")
+		if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+			cleanup()
+			return nil, noop, err
+		}
+		if err := os.WriteFile(filepath.Join(pluginDir, "index.js"), []byte(interactivePluginJS), 0o600); err != nil {
+			cleanup()
+			return nil, noop, err
+		}
+		cfg["plugins"] = []string{pluginDir}
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		cleanup()
 		return nil, noop, err
 	}
-	return []string{"OPENCODE_CONFIG=" + path}, func() { os.RemoveAll(dir) }, nil
+	path := filepath.Join(dir, "engine.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		cleanup()
+		return nil, noop, err
+	}
+	return []string{"OPENCODE_CONFIG=" + path}, cleanup, nil
 }
 
 // PrepareSubagents is a compatibility wrapper around PrepareConfig.

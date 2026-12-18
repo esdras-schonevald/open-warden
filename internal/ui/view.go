@@ -95,7 +95,7 @@ func (m *Model) resize() {
 		side = sidebarWidth
 	}
 	bodyWidth := max(20, m.width-side)
-	inputH := m.ta.Height()
+	inputH := m.inputContentHeight()
 	bodyHeight := max(3, m.height-1-inputH-4)
 	m.vp.Width = bodyWidth
 	m.vp.Height = bodyHeight
@@ -266,17 +266,31 @@ func (m *Model) splashView(width, height int) string {
 }
 
 func (m *Model) inputView() string {
+	status := m.inputStatus()
+	if m.interaction != nil {
+		return lipgloss.JoinVertical(lipgloss.Left, status, m.renderInteractionPanel())
+	}
+	m.interactionClickRows = nil
 	style := styleBorder
 	if m.streaming || m.starting {
 		style = style.BorderForeground(lipgloss.Color("214"))
 	}
 	view := strings.TrimRight(m.ta.View(), "\n")
 	box := style.Width(max(20, m.width-2)).Render(view)
-	status := m.inputStatus()
 	return lipgloss.JoinVertical(lipgloss.Left, status, box)
 }
 
 func (m *Model) inputStatus() string {
+	if m.interaction != nil {
+		label := "question · click an option or type your answer · enter sends · esc interrupts"
+		switch {
+		case m.interaction.Kind == "confirm":
+			label = "confirm · click Confirm or press Enter · esc interrupts"
+		case !m.interaction.AllowText:
+			label = "question · click an option or press 1-3 · esc interrupts"
+		}
+		return " " + styleAccent.Render(truncateOneLine(label, max(1, m.width-1)))
+	}
 	var text string
 	switch {
 	case m.starting:

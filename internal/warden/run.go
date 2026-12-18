@@ -627,6 +627,12 @@ func (r *Runner) engineImageModel() string {
 // disabledTools removes the image tool from the disable list when image
 // generation is enabled.
 func (r *Runner) disabledTools() []string {
+	return r.disabledToolsFor(false)
+}
+
+// disabledToolsFor builds the engine disabled-tool list. Interactive sessions
+// keep the question tool available because there is a user who can answer it.
+func (r *Runner) disabledToolsFor(interactive bool) []string {
 	codeMode := r.Cfg.Economy.CodeMode
 	image := r.Cfg.ImageModel != ""
 	out := make([]string, 0, len(r.Cfg.Economy.DisableTools))
@@ -635,6 +641,9 @@ func (r *Runner) disabledTools() []string {
 			continue
 		}
 		if tool == "execute" && (codeMode == "full" || codeMode == "repl") {
+			continue
+		}
+		if tool == "question" && interactive {
 			continue
 		}
 		out = append(out, tool)
