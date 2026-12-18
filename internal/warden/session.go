@@ -745,6 +745,9 @@ func (s *Session) completeTurn(status string, ev SessionEvent) bool {
 	}
 	s.status = status
 	s.mu.Unlock()
+	if s.Runner != nil {
+		s.RefreshUsage()
+	}
 	s.emit(ev)
 	return true
 }

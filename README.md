@@ -73,8 +73,10 @@ the user.
     the balance becomes the session ceiling when no budget is set or when it
     is lower than the configured budget. Otherwise the default session budget
     is US$ 2.00.
-20. Tool calls are collapsed to one line by default and reasoning is hidden;
-    `Ctrl+O` or `/details` expands both. Scrolling up shows a clickable
+20. Tool calls are summarized in one live/final line with per-category
+    success/total ratios, token usage and elapsed time; the detail buffer is
+    cleared at turn end and reasoning is hidden. `Ctrl+O` or `/details`
+    expands live tool details during a turn. Scrolling up shows a clickable
     “jump to latest” bar.
 
 ## Project docs
@@ -95,9 +97,9 @@ the user.
 Download `Warden-<version>-x86_64.AppImage` from the GitHub release, then:
 
 ```bash
-chmod +x Warden-0.15.2-x86_64.AppImage
+chmod +x Warden-0.16.0-x86_64.AppImage
 mkdir -p ~/.local/bin
-mv Warden-0.15.2-x86_64.AppImage ~/.local/bin/warden
+mv Warden-0.16.0-x86_64.AppImage ~/.local/bin/warden
 
 warden tui -m deepseek-flash --budget 2.00
 warden run -m deepseek-flash "Fix the failing tests"
@@ -119,8 +121,8 @@ and use `bin/warden`); it has no FUSE dependency.
 The GitHub release also carries an RPM (same payload as the tarball):
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.15.2/warden-0.15.2-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.15.2-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.16.0/warden-0.16.0-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.16.0-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 
@@ -140,8 +142,8 @@ The OBS recipe repackages the portable tarball; OBS signs the RPM.
 For a local repository (no OBS account), build the RPM and run the helper:
 
 ```bash
-./packaging/build-rpm.sh 0.15.2 2.5.1
-./packaging/local-repo.sh 0.15.2
+./packaging/build-rpm.sh 0.16.0 2.5.1
+./packaging/local-repo.sh 0.16.0
 sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
 sudo zypper refresh
 sudo zypper install warden
@@ -441,9 +443,12 @@ description: Use when about to edit Go code, before changing files.
   (input/output/reasoning/cache/total), requests, per-model cost, proactive
   rate-limit windows, gateway counters, the active economy/compaction mode and
   input-compaction savings by tool (bytes and estimated tokens).
-- **Streaming** assistant text and fallback notices. Tool calls are collapsed
-  to one line (`⚙ shell · ok`) and reasoning is hidden by default; `Ctrl+O` or
-  `/details` expands both.
+- **Streaming** assistant text and fallback notices. Tool calls are summarized
+  in one line with per-category `done/total` ratios, tokens and elapsed time
+  (`✓ 18/18 commands - 20/20 reads - 1/2 requests - 1.2k tokens - 5s`); the
+  live line becomes the final summary and the detail buffer is cleared at turn
+  end. `Ctrl+O` or `/details` expands live tool details; reasoning is hidden by
+  default.
 - **Session budget**: `--budget` is enforced across the session; when it is not
   set, the provider balance is used when available, otherwise the default is
   US$ 2.00. `/balance` refreshes the reading and `/budget` changes the limit.
