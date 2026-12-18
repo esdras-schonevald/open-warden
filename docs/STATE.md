@@ -1,13 +1,24 @@
 # Project state
 
-Last updated: 2026-12-18 (0.15.0 interactive tool calls and resilient TUI sessions).
+Last updated: 2026-12-18 (0.16.0 single-line TUI tool summaries).
 
 ## Current version
 
-`0.15.2` (tagged `v0.15.2`; the 0.13.0 external-integration evaluation remains a
+`0.16.0` (tagged `v0.16.0`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.16.0 — single-line TUI tool summaries
+
+- Replaced the per-call TUI tool cards with one live activity line showing the
+  running tool, per-category `done/total` progress, token delta and elapsed
+  time. On turn completion the transient buffer is cleared and a single
+  summary line remains (`✓ 18/18 commands - 20/20 reads - 1/2 requests - 1.2k tokens - 5s`).
+- Categories cover commands, reads, edits, requests (web/HTTP tools) and other
+  tools; failed or interrupted calls appear as `done/total` ratios with `⚠`/`!`
+  markers. `Ctrl+O`/`/details` can expand live tool details during the turn;
+  singular/plural follows the exact-one rule (`1/1 edit`, `1.2k tokens`).
 
 ### 0.15.2 — Git workflow aligned with upstream
 
@@ -329,6 +340,8 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.16.0: tool summary category/ratio/grammar, live line, failure/interruption
+  and detail cleanup tests.
 - 0.15.0: interactive question/confirm panel, engine plugin and form API tests;
   stream reconnect/failure, API timeout/retry, stale-state reconciliation and
   silent-turn recovery tests.

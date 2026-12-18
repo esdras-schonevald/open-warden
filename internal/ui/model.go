@@ -42,6 +42,7 @@ const (
 	roleAssistant
 	roleReasoning
 	roleTool
+	roleToolSummary
 	roleNotice
 	roleError
 )
@@ -110,6 +111,7 @@ func (m *Model) trimTranscript() {
 	drop := len(m.messages) - maxTranscriptMessages
 	m.messages = append([]message(nil), m.messages[drop:]...)
 	m.assistantIdx, m.reasoningIdx = -1, -1
+	m.toolDetails = nil
 	m.toolIdx = map[string]int{}
 }
 
@@ -127,7 +129,9 @@ type Model struct {
 	messages     []message
 	assistantIdx int
 	reasoningIdx int
+	toolDetails  []message
 	toolIdx      map[string]int
+	turn         *turnTools
 
 	// follow keeps the transcript pinned to the newest content. It is cleared
 	// only when the user scrolls up explicitly and restored by End or by
@@ -323,6 +327,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.dbg("start error: %v", msg.err)
 			m.streaming = false
 			m.status = "error"
+			m.resetTurn()
 			m.addError(msg.err.Error())
 			return m, nil
 		}
@@ -336,6 +341,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.streaming = false
 			m.status = "error"
+			m.finishTurn("error")
 			m.addError(msg.err.Error())
 		}
 		return m, nil
@@ -362,6 +368,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.dbg("event %s session=%s want=%s text=%q toolsession=%q", msg.ev.Kind, msg.ev.SessionID, m.session.ID, msg.ev.Text, msg.ev.ToolID)
 		if msg.ev.SessionID != "" && msg.ev.SessionID != m.session.ID {
 			return m, waitEvent(m.session.Events())
+		}
+		if isTerminalEvent(msg.ev.Kind) {
+			m.refresh()
 		}
 		m.handleEvent(msg.ev)
 		m.refresh()
@@ -447,7 +456,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tickMsg:
 		m.refresh()
-		if m.dirty {
+		if m.dirty || m.turn != nil {
 			m.dirty = false
 			m.render()
 		}
@@ -495,7 +504,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+l":
 		m.messages = nil
 		m.assistantIdx, m.reasoningIdx = -1, -1
-		m.toolIdx = map[string]int{}
+		m.resetTurn()
 		m.follow = true
 		m.render()
 		return m, nil
@@ -506,6 +515,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.streaming = true
 			m.status = "streaming"
 			m.canRetry = false
+			m.beginTurn()
 			return m, func() tea.Msg { return sentMsg{err: m.session.Retry(m.opts.Context)} }
 		}
 		return m, nil
@@ -626,6 +636,7 @@ func (m *Model) submit() tea.Cmd {
 	m.messages = append(m.messages, message{role: roleUser, text: text})
 	m.assistantIdx, m.reasoningIdx = -1, -1
 	m.canRetry = false
+	m.beginTurn()
 	m.follow = true
 	m.opts.Warden.AgentMode = m.agentMode
 	m.resizeInput()
@@ -727,7 +738,7 @@ func (m *Model) command(line string) tea.Cmd {
 	case "/clear":
 		m.messages = nil
 		m.assistantIdx, m.reasoningIdx = -1, -1
-		m.toolIdx = map[string]int{}
+		m.resetTurn()
 		m.render()
 		return nil
 	case "/cost", "/report":
@@ -797,7 +808,7 @@ func (m *Model) command(line string) tea.Cmd {
 		m.clearInteraction()
 		m.messages = nil
 		m.assistantIdx, m.reasoningIdx = -1, -1
-		m.toolIdx = map[string]int{}
+		m.resetTurn()
 		m.streaming, m.starting, m.canRetry = false, false, false
 		m.status = "idle"
 		m.render()
@@ -853,33 +864,58 @@ func (m *Model) handleEvent(ev warden.SessionEvent) {
 			m.messages[m.reasoningIdx].text = ev.Text
 		}
 	case warden.EventToolStart:
+		if m.turn == nil {
+			m.beginTurn()
+		}
+		m.turn.start(ev.ToolID, ev.ToolName)
+		if m.toolIdx == nil {
+			m.toolIdx = map[string]int{}
+		}
 		if ev.ToolID != "" {
 			if idx, ok := m.toolIdx[ev.ToolID]; ok {
-				m.messages[idx].toolName = ev.ToolName
-				m.messages[idx].toolStatus = "running"
+				m.toolDetails[idx].toolName = ev.ToolName
+				m.toolDetails[idx].toolStatus = "running"
 				break
 			}
 		}
-		m.messages = append(m.messages, message{
+		m.toolDetails = append(m.toolDetails, message{
 			role: roleTool, toolID: ev.ToolID, toolName: ev.ToolName, toolStatus: "running",
 		})
 		if ev.ToolID != "" {
-			m.toolIdx[ev.ToolID] = len(m.messages) - 1
+			m.toolIdx[ev.ToolID] = len(m.toolDetails) - 1
 		}
 	case warden.EventToolInput, warden.EventToolCall:
-		if idx, ok := m.toolIdx[ev.ToolID]; ok {
-			m.messages[idx].toolInput = ev.ToolInput
+		if ev.ToolID != "" {
+			if idx, ok := m.toolIdx[ev.ToolID]; ok {
+				m.toolDetails[idx].toolInput = ev.ToolInput
+			}
 		}
 	case warden.EventToolSuccess:
-		if idx, ok := m.toolIdx[ev.ToolID]; ok {
-			m.messages[idx].toolStatus = "ok"
-			m.messages[idx].text = ev.Text
+		name := ev.ToolName
+		if ev.ToolID != "" {
+			if idx, ok := m.toolIdx[ev.ToolID]; ok {
+				m.toolDetails[idx].toolStatus = "ok"
+				m.toolDetails[idx].text = ev.Text
+				name = m.toolDetails[idx].toolName
+			}
 		}
+		if m.turn == nil {
+			m.beginTurn()
+		}
+		m.turn.finish(ev.ToolID, name, true)
 	case warden.EventToolFailed:
-		if idx, ok := m.toolIdx[ev.ToolID]; ok {
-			m.messages[idx].toolStatus = "failed"
-			m.messages[idx].text = ev.Text
+		name := ev.ToolName
+		if ev.ToolID != "" {
+			if idx, ok := m.toolIdx[ev.ToolID]; ok {
+				m.toolDetails[idx].toolStatus = "failed"
+				m.toolDetails[idx].text = ev.Text
+				name = m.toolDetails[idx].toolName
+			}
 		}
+		if m.turn == nil {
+			m.beginTurn()
+		}
+		m.turn.finish(ev.ToolID, name, false)
 	case warden.EventStepStarted:
 		m.status = "thinking"
 		if ev.Model != "" {
@@ -889,6 +925,9 @@ func (m *Model) handleEvent(ev warden.SessionEvent) {
 		m.status = "streaming"
 		m.lastStep = fmt.Sprintf("$%.4f · %s", ev.Cost, formatTokens(ev.Tokens.Output)+" out")
 	case warden.EventExecutionStart:
+		if m.turn == nil {
+			m.beginTurn()
+		}
 		m.streaming = true
 		m.status = "streaming"
 	case warden.EventExecutionOK:
@@ -896,23 +935,27 @@ func (m *Model) handleEvent(ev warden.SessionEvent) {
 		m.status = "idle"
 		m.canRetry = false
 		m.clearInteraction()
+		m.finishTurn("ok")
 	case warden.EventExecutionFailed:
 		m.streaming = false
 		m.status = "error"
 		m.canRetry = true
 		m.clearInteraction()
 		m.addError(ev.Err)
+		m.finishTurn("error")
 	case warden.EventInterrupted:
 		m.streaming = false
 		m.status = "interrupted"
 		m.clearInteraction()
 		m.addNotice("turn interrupted")
+		m.finishTurn("interrupted")
 	case warden.EventBudget:
 		m.streaming = false
 		m.status = "budget_exceeded"
 		m.canRetry = false
 		m.clearInteraction()
 		m.addError(ev.Text)
+		m.finishTurn("budget")
 	case warden.EventInteraction:
 		m.showInteraction(ev.Interaction)
 	case warden.EventInteractionResolved:
@@ -924,6 +967,14 @@ func (m *Model) handleEvent(ev warden.SessionEvent) {
 	}
 	delta := ev.Kind == warden.EventTextDelta || ev.Kind == warden.EventReasoningDelta
 	m.maybeRender(!delta)
+}
+
+func isTerminalEvent(kind warden.SessionEventKind) bool {
+	switch kind {
+	case warden.EventExecutionOK, warden.EventExecutionFailed, warden.EventInterrupted, warden.EventBudget:
+		return true
+	}
+	return false
 }
 
 func (m *Model) maybeRender(force bool) {

@@ -346,10 +346,9 @@ func (m *Model) footerView() string {
 func (m *Model) transcriptContent(width int) string {
 	var b strings.Builder
 	first := true
-	for i := range m.messages {
-		rendered := m.renderMessage(&m.messages[i], width)
+	add := func(rendered string) {
 		if rendered == "" {
-			continue
+			return
 		}
 		if !first {
 			b.WriteString("\n")
@@ -357,6 +356,15 @@ func (m *Model) transcriptContent(width int) string {
 		b.WriteString(rendered)
 		first = false
 	}
+	for i := range m.messages {
+		add(m.renderMessage(&m.messages[i], width))
+	}
+	if m.details {
+		for i := range m.toolDetails {
+			add(m.renderMessage(&m.toolDetails[i], width))
+		}
+	}
+	add(m.renderLiveToolSummary(width))
 	return b.String()
 }
 
@@ -383,6 +391,9 @@ func (m *Model) renderMessage(msg *message, width int) string {
 		}
 		return styleReason.Render("✻ thinking") + "\n" + styleReason.Render(indent(wrapText(msg.text, width-2), "  "))
 	case roleTool:
+		if !m.details {
+			return ""
+		}
 		status := styleTool.Render(msg.toolStatus)
 		switch msg.toolStatus {
 		case "ok":
@@ -391,11 +402,6 @@ func (m *Model) renderMessage(msg *message, width int) string {
 			status = styleFail.Render("failed")
 		}
 		head := fmt.Sprintf("⚙ %s  %s", msg.toolName, status)
-		if !m.details {
-			// Collapsed cards keep only the tool name and outcome. Commands
-			// and output are available with ctrl+o or /details on.
-			return head
-		}
 		input := truncateOneLine(msg.toolInput, width-4)
 		if input != "" {
 			head += "  " + styleDim.Render(input)
@@ -416,6 +422,8 @@ func (m *Model) renderMessage(msg *message, width int) string {
 			}
 		}
 		return out
+	case roleToolSummary:
+		return m.renderToolSummary(msg, width)
 	case roleError:
 		return styleErr.Render("! " + wrapText(msg.text, width-2))
 	case roleNotice:

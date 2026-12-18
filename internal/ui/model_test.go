@@ -122,15 +122,21 @@ func TestEventToolLifecycle(t *testing.T) {
 	for _, ev := range seq {
 		m.handleEvent(ev)
 	}
-	if len(m.messages) != 2 || m.messages[0].role != roleTool || m.messages[1].role != roleAssistant {
+	if len(m.messages) != 2 || m.messages[0].role != roleAssistant || m.messages[1].role != roleToolSummary {
 		t.Fatalf("unexpected messages: %+v", m.messages)
 	}
-	if m.messages[0].toolStatus != "ok" || !strings.Contains(m.messages[0].text, "PASS") {
-		t.Fatalf("tool state wrong: %+v", m.messages[0])
+	if m.messages[1].toolStatus != "ok" || !strings.Contains(m.messages[1].text, "2/2 commands") {
+		t.Fatalf("summary state wrong: %+v", m.messages[1])
+	}
+	if len(m.toolDetails) != 0 || len(m.toolIdx) != 0 || m.turn != nil {
+		t.Fatalf("tool buffer not cleared: details=%d idx=%d turn=%v", len(m.toolDetails), len(m.toolIdx), m.turn)
 	}
 	view := m.View()
-	if !strings.Contains(view, "⚙ shell") || !strings.Contains(view, "shell done") {
-		t.Fatalf("tool card or text missing: %q", view)
+	if !strings.Contains(view, "✓") || !strings.Contains(view, "2/2 commands") || !strings.Contains(view, "shell done") {
+		t.Fatalf("summary or text missing: %q", view)
+	}
+	if strings.Contains(view, "⚙ shell") {
+		t.Fatalf("collapsed view leaked tool card: %q", view)
 	}
 }
 
@@ -266,8 +272,11 @@ func TestDetailsCollapsedByDefault(t *testing.T) {
 	if strings.Contains(out, "SECRET-REASONING") || strings.Contains(out, "SECRET-OUTPUT") || strings.Contains(out, "go test") {
 		t.Fatalf("collapsed details leaked: %q", out)
 	}
-	if !strings.Contains(out, "shell") || !strings.Contains(out, "all done") {
-		t.Fatalf("summary or assistant text missing: %q", out)
+	if strings.Contains(out, "shell") {
+		t.Fatalf("collapsed view leaked tool card: %q", out)
+	}
+	if !strings.Contains(out, "all done") {
+		t.Fatalf("assistant text missing: %q", out)
 	}
 
 	m.details = true

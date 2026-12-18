@@ -58,6 +58,7 @@ release only while the mistake is still fresh, and record the correction in
 | 0.15.0 | TUI interactive question/confirm tool calls; event-stream reconnect, engine API timeouts/retries and session recovery | 2.5.1 | $1.00 | done |
 | 0.15.1 | Document lean Git workflow (`docs/GITFLOW.md`): branches, PRs, Conventional Commits, SemVer tags and release flow | 2.5.1 | — | done |
 | 0.15.2 | Align Git workflow guide with upstream: PR-only flow, all Conventional Commit prefixes, optional key, lightweight tags | 2.5.1 | — | done |
+| 0.16.0 | TUI single-line live/final tool summary with per-category done/total ratios, tokens and elapsed time | 2.5.1 | $0.50 | done |
 | next | Distribution B2: publish the OBS `home:` repo so `zypper install warden` works by name (requires OBS account) | 2.5.1 | $0.50 | next |
 
 Version numbers in the first column are historical except `next`, which

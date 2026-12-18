@@ -1,5 +1,5 @@
 %global _binary_payload w22.xzdio
-%{!?warden_version: %global warden_version 0.15.2}
+%{!?warden_version: %global warden_version 0.16.0}
 Name:           warden
 Version:        %{warden_version}
 Release:        0
