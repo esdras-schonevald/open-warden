@@ -86,6 +86,8 @@ the user.
     default 5m) and conservative retries (`run.tool_retries`, default 1 for
     read-only/idempotent tools on timeouts or transient errors); mutating
     commands and edits are never retried automatically.
+23. Slash commands in the TUI clear the input immediately and render as a
+    distinct styled command line in the transcript before their output.
 
 ## Project docs
 
@@ -105,9 +107,9 @@ the user.
 Download `Warden-<version>-x86_64.AppImage` from the GitHub release, then:
 
 ```bash
-chmod +x Warden-0.18.0-x86_64.AppImage
+chmod +x Warden-0.18.1-x86_64.AppImage
 mkdir -p ~/.local/bin
-mv Warden-0.18.0-x86_64.AppImage ~/.local/bin/warden
+mv Warden-0.18.1-x86_64.AppImage ~/.local/bin/warden
 
 warden tui -m deepseek-flash --budget 2.00
 warden run -m deepseek-flash "Fix the failing tests"
@@ -129,8 +131,8 @@ and use `bin/warden`); it has no FUSE dependency.
 The GitHub release also carries an RPM (same payload as the tarball):
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.18.0/warden-0.18.0-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.18.0-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.18.1/warden-0.18.1-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.18.1-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 
@@ -150,8 +152,8 @@ The OBS recipe repackages the portable tarball; OBS signs the RPM.
 For a local repository (no OBS account), build the RPM and run the helper:
 
 ```bash
-./packaging/build-rpm.sh 0.18.0 2.5.1
-./packaging/local-repo.sh 0.18.0
+./packaging/build-rpm.sh 0.18.1 2.5.1
+./packaging/local-repo.sh 0.18.1
 sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
 sudo zypper refresh
 sudo zypper install warden
@@ -447,6 +449,10 @@ description: Use when about to edit Go code, before changing files.
   free-text answer (disabled when the agent passes `--only-options` /
   `only_options`). `confirm` shows a clickable confirmation button before an
   implementation starts. Use `/cancel` to dismiss a pending prompt.
+- **Slash commands**: typing `/...` and pressing `Enter` clears the input
+  immediately and records the command as a distinct styled line in the
+  transcript, followed by its output. Commands are unavailable while a turn is
+  running.
 - **Consumption panel** with budget used, remaining and percentage, tokens
   (input/output/reasoning/cache/total), requests, per-model cost, proactive
   rate-limit windows, gateway counters, the active economy/compaction mode and

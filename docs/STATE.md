@@ -1,13 +1,23 @@
 # Project state
 
-Last updated: 2026-12-18 (0.18.0 internal tool timeouts and safe retries).
+Last updated: 2026-12-18 (0.18.1 slash command echo and input cleanup).
 
 ## Current version
 
-`0.18.0` (tagged `v0.18.0`; the 0.13.0 external-integration evaluation remains a
+`0.18.1` (tagged `v0.18.1`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.18.1 — slash command echo and input cleanup
+
+- Slash commands now clear the textarea and reset its height when executed,
+  removing the need to erase the command manually.
+- Executed commands are recorded in the transcript as a dedicated styled
+  `⌘ /command` line (own foreground/background) before their output; commands
+  that clear the screen (`/clear`, `/new`) discard the echo with the rest of the
+  transcript. Commands blocked during a turn clear the input and show the
+  availability notice without echoing or queueing.
 
 ### 0.18.0 — internal tool timeouts and safe retries
 
@@ -368,6 +378,8 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.18.1: slash command input cleanup, styled echo and clear/new/blocked
+  command tests.
 - 0.18.0: tool guard config/plugin injection and real-engine execute timeout
   integration test.
 - 0.17.0: prompt queue batching/splitting/priority, unread/delivered styling

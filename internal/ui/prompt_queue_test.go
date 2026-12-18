@@ -230,6 +230,14 @@ func TestSlashCommandBlockedWhileStreaming(t *testing.T) {
 	if len(m.queue) != 0 {
 		t.Fatalf("slash command was queued: %+v", m.queue)
 	}
+	if m.ta.Value() != "" {
+		t.Fatalf("blocked slash command left input text: %q", m.ta.Value())
+	}
+	for _, msg := range m.messages {
+		if msg.role == roleCommand {
+			t.Fatalf("blocked slash command should not echo: %+v", m.messages)
+		}
+	}
 	view := ansi.Strip(m.View())
 	if !strings.Contains(view, "commands are unavailable") {
 		t.Fatalf("missing command-blocked notice: %q", view)
