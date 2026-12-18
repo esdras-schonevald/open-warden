@@ -4,10 +4,18 @@ Last updated: 2026-12-18 (0.15.0 interactive tool calls and resilient TUI sessio
 
 ## Current version
 
-`0.15.1` (tagged `v0.15.1`; the 0.13.0 external-integration evaluation remains a
+`0.15.2` (tagged `v0.15.2`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.15.2 — Git workflow aligned with upstream
+
+- Aligned `docs/GITFLOW.md` with Ensemble's upstream guide: PR-only merges,
+  no direct pushes to `main`, all Conventional Commit prefixes, optional issue
+  key in `<prefix>[(<key>)][!]: <title>` format, no agent metadata in commits,
+  lightweight tags, local branch deletion after merge and removal of release
+  instructions handled by GitHub Actions.
 
 ### 0.15.1 — Git workflow guide
 

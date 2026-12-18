@@ -1,7 +1,7 @@
 # GITFLOW.md — Git workflow
 
 > Guide to the Git flows of open-warden: how to create branches, commit, open a
-> PR, merge, version and publish. **Follow this document** when contributing.
+> PR, merge, version and tag. **Follow this document** when contributing.
 
 ---
 
@@ -19,11 +19,10 @@ main ──●────────────────●─────
 ```
 
 - **`main`** is the only permanent, always-stable branch.
-- All work starts from a **short branch** (`feat/*`, `fix/*`, `docs/*`, `test/*`,
-  `refactor/*` or `chore/*`).
-- Work reaches `main` **only via PR** (maintainers may use a local `--no-ff`
-  merge only when a PR is impossible; never commit directly on `main`).
-- Each relevant change produces a **semver tag** and a **release** (§3).
+- All work starts from a **short branch** (`<prefix>/...`, e.g. `feat/*`, `fix/*`,
+  `docs/*`, `refactor/*`, `test/*`, `chore/*`, `perf/*`).
+- Work reaches `main` **only via PR**.
+- Each relevant change produces a **semver tag** (§3).
 
 ---
 
@@ -43,32 +42,34 @@ From the **updated** `main`:
 ```bash
 git checkout -b feat/short-description   # new feature
 git checkout -b fix/short-description    # bug fix
-git checkout -b docs/short-description   # documentation
 ```
 
 Naming rules:
 
-- `feat/<description>` — new feature
-- `fix/<description>` — bug fix
-- `docs/<description>`, `test/<description>`, `refactor/<description>`,
-  `chore/<description>` — other work
+- All Conventional Commit prefixes are allowed as branch types: `feat`, `fix`,
+  `docs`, `refactor`, `test`, `chore`, `perf`, `ci`, `build`, etc.
 - Use `kebab-case`, descriptive and short.
 - When the work belongs to a tracked issue, include the key:
-  `<type>/<KEY>-<slug>` (for example `feat/OW-123-stream-reconnect`).
+  `<prefix>/<KEY>-<slug>` (for example `feat/OW-123-stream-reconnect`).
+- When there is no tracked issue key, use `<prefix>/<slug>` (for example
+  `fix/gitflow-guide`).
 
 ### 2.2.1 Automated agent work
 
-Agents follow the same convention without a human choosing names:
+Agent worktrees follow the same convention without a human choosing names:
 
-- **Branch:** `<type>/<slug>`, using the same types as §2.2; the slug is the
-  normalized task summary, kept short and readable.
-- **Commit subject:** `<type>(<scope>): <imperative summary>`.
-- **Commit body:** short lines with context (issue/task, agent/role when
-  applicable). Do not mix refactors or unrelated changes in the same commit.
-- **No commit directly on `main`.** The agent works on its branch; the final
-  merge is performed with `--merge`/`--no-ff` and the branch is deleted after
-  success. SemVer belongs to tags and releases (§3), never to branch or commit
-  names.
+- **Branch:** `<prefix>/<KEY>-<slug>` when there is a tracked issue key, or
+  `<prefix>/<slug>` otherwise.
+- **Commit subject:** `<prefix>[(<key>)][!]: <title>` — never include an agent
+  name or role in the commit.
+- **Commit body/footer:** short lines with context (issue/task key when
+  applicable) instead of stuffing everything into the subject.
+- **PR title:** the commit subject. **PR body:** the task description and test
+  notes.
+- **Merge:** performed through the provider's PR merge; the work branch is
+  deleted after success. Agents never push directly to `main`.
+- **SemVer is not used in branches or commits.** SemVer belongs to tags (§3);
+  branches and commits use Conventional Commits.
 
 ### 2.3 Implement and stage
 
@@ -76,31 +77,36 @@ Agents follow the same convention without a human choosing names:
 git add <files>
 ```
 
-> **Remember:** before implementing, read `docs/STATE.md`, `docs/ROADMAP.md`,
-> `docs/ARCHITECTURE.md` and the relevant README sections. When behavior,
-> verification or scope changes, update those documents before opening the PR.
+> **Remember:** before implementing, read the state documents. When done, update
+> `docs/STATE.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md` and `README.md` when
+> applicable.
 
 ### 2.4 Commit (Conventional Commits)
 
 Format:
 
 ```text
-<type>(<scope>): <imperative description>
+<prefix>[(<key>)][!]: <title>[\n\n<body>][\n\n<footer>]
 ```
 
 Examples:
 
 ```text
-feat(tui): add interactive question and confirm tool calls
-fix(tui): recover from engine event stream loss
-docs: add git workflow guide
+feat(OW-123): add stream reconnect
+fix: recover from engine event stream loss
+docs: align git workflow guide
+refactor!: drop legacy configuration
 ```
 
-Common types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `build`.
+Common prefixes: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `ci`,
+`build`.
 
-- `<scope>` is optional; omit it when there is no clear component.
-- The description is short, imperative, lowercased.
-- Multi-line bodies carry context instead of stuffing everything into the subject.
+- `<key>` is the optional task identifier (for example `OW-123`); omit it
+  entirely when there is no tracked issue key.
+- `!` marks a breaking change.
+- The title is short, imperative, lowercased.
+- The body and footer are optional; multi-line bodies carry context instead of
+  stuffing everything into the subject.
 
 ### 2.5 Push and PR
 
@@ -109,7 +115,7 @@ git push -u origin feat/short-description
 
 gh pr create \
   --base main \
-  --title "feat(scope): short description" \
+  --title "feat(OW-123): short description" \
   --body "## What changed
 - ...
 
@@ -145,20 +151,12 @@ git rebase --continue
 git push --force-with-lease
 ```
 
-Maintainer fallback without a PR (no remote branch/PR available):
-
-```bash
-git checkout main
-git pull origin main
-git merge --no-ff <type>/<slug> -m "Merge branch '<type>/<slug>'"
-git branch -d <type>/<slug>
-```
-
 ### 2.7 Update local `main`
 
 ```bash
 git checkout main
 git pull origin main
+git branch -d feat/short-description
 ```
 
 ---
@@ -169,17 +167,18 @@ After merging, create a **tag** following [SemVer](https://semver.org/):
 
 | Change | Bump | Example |
 |---|---|---|
-| `fix`, `docs`, `test`, `chore`, packaging | **patch** | `v1.0.0` → `v1.0.1` |
+| `fix` | **patch** | `v1.0.0` → `v1.0.1` |
 | `feat` | **minor** | `v1.0.0` → `v1.1.0` |
 | *breaking change* | **major** | `v1.0.0` → `v2.0.0` |
 
-> **Tag policy: always prefixed with `v`** (e.g. `v1.0.0`).
+> **Tag policy: always prefixed with `v`** (e.g. `v1.0.0`). Tags are
+> lightweight.
 
 ### 3.0 Development version (`0.y.z`)
 
 While the API is not stable, we version in **`0.y.z`** (SemVer: "initial
-development; anything may change"). **`v1.0.0`** is only declared when the
-roadmap is done and the API is considered stable.
+development; anything may change"). **`v1.0.0`** is only declared when all
+roadmap phases are done and the API is considered stable.
 
 ### 3.0.1 Tag immutability
 
@@ -189,46 +188,27 @@ Do not reserve version numbers: use the next free tag when the delivery ships
 
 ### 3.1 Release policy
 
-**One release per tag.** Each published tag produces its own release with its own
-notes. A release never moves.
-
-Before tagging, update `cmd/open-warden/main.go` (version), `README.md`,
-packaging/version references and `docs/STATE.md`/`docs/ROADMAP.md` as needed:
+**One release per tag.** Each published tag triggers the repository's GitHub
+Actions workflow; a release never moves. Publish only the tag, never push
+`main` directly:
 
 ```bash
 git describe --tags --abbrev=0
-git tag -a v0.15.1 -m "warden 0.15.1"
-git push origin main
-git push origin v0.15.1
+git tag v0.15.2
+git push origin v0.15.2
 ```
 
 ---
 
-## 4. Publication (GitHub + Docker Hub + packaging)
-
-Releases are driven by the `v*` tag:
-
-1. **`.github/workflows/release.yml`** — runs `gofmt`, `go vet` and `go test`,
-   pushes the Docker image tags (`vX.Y.Z`, numeric and `latest`) and creates the
-   GitHub release with generated notes (for the highest tag).
-2. **`.github/workflows/packaging.yml`** — builds and attaches the AppImage,
-   portable tarball, openSUSE RPM and `checksums.txt` to the release.
-
-Local packaging steps are documented in `packaging/README.md`. Production and
-downstream repositories consume the latest published release tag, never `main`;
-rollback is a redeploy of the previous tag. Docker Hub publication requires
-`DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` repository secrets.
-
----
-
-## 5. Golden rules
+## 4. Golden rules
 
 - **Never** commit directly to `main`.
+- **Never** push directly to `main`; only work branches and tags are pushed.
 - **Never** commit secrets (`.env`, keys, tokens).
-- **Always** work on a short branch and open a PR, even for small changes.
-- **Always** delete the branch after merge.
-- **Always** update `docs/STATE.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md` and
-  `README.md` when the change affects them.
+- **Always** open a PR, even for small changes.
+- **Always** delete the branch after merge (`--delete-branch` and local
+  `git branch -d`).
+- **Always** update the state documents before opening the PR.
 - **Always** run before pushing:
 
 ```bash
