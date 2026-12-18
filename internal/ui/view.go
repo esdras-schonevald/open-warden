@@ -332,7 +332,10 @@ func (m *Model) inputStatus() string {
 }
 
 func (m *Model) footerView() string {
-	hints := "pgup/pgdn · ctrl+u/d scroll · shift+up/down · home/end · ctrl+o details · shift+tab mode · /help · ctrl+c quit"
+	hints := "pgup/pgdn · ctrl+u/d scroll · shift+up/down · home/end · ctrl+o details · f2 copy · shift+tab mode · /help · ctrl+c quit"
+	if m.copyMode {
+		hints = "copy mode · drag to select · f2 restore mouse · /help · ctrl+c quit"
+	}
 	if m.canRetry {
 		hints = "ctrl+r retry · " + hints
 	}
@@ -340,7 +343,10 @@ func (m *Model) footerView() string {
 		hints = "↓ latest: end/click · " + hints
 	}
 	if m.width > 0 && runewidth.StringWidth(hints) > m.width {
-		hints = "pgup/pgdn · ctrl+o details · /help · ctrl+c quit"
+		hints = "pgup/pgdn · ctrl+o details · f2 copy · /help · ctrl+c quit"
+		if m.copyMode {
+			hints = "copy mode · drag to select · f2 mouse · ctrl+c quit"
+		}
 		if !m.follow {
 			hints = "↓ latest: end/click · " + hints
 		}

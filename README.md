@@ -91,6 +91,9 @@ the user.
 24. `/update` always forces a fresh GitHub release check, local packaging
     scripts prune obsolete versions, and CI only contracts the pinned 2.5.1
     engine.
+25. `F2` toggles a native terminal copy/select mode by releasing mouse
+    capture, then restores clicks, buttons and wheel scrolling with another
+    press.
 
 ## Project docs
 
@@ -110,9 +113,9 @@ the user.
 Download `Warden-<version>-x86_64.AppImage` from the GitHub release, then:
 
 ```bash
-chmod +x Warden-0.18.2-x86_64.AppImage
+chmod +x Warden-0.19.0-x86_64.AppImage
 mkdir -p ~/.local/bin
-mv Warden-0.18.2-x86_64.AppImage ~/.local/bin/warden
+mv Warden-0.19.0-x86_64.AppImage ~/.local/bin/warden
 
 warden tui -m deepseek-flash --budget 2.00
 warden run -m deepseek-flash "Fix the failing tests"
@@ -134,8 +137,8 @@ and use `bin/warden`); it has no FUSE dependency.
 The GitHub release also carries an RPM (same payload as the tarball):
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.18.2/warden-0.18.2-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.18.2-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.19.0/warden-0.19.0-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.19.0-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 
@@ -155,8 +158,8 @@ The OBS recipe repackages the portable tarball; OBS signs the RPM.
 For a local repository (no OBS account), build the RPM and run the helper:
 
 ```bash
-./packaging/build-rpm.sh 0.18.2 2.5.1
-./packaging/local-repo.sh 0.18.2
+./packaging/build-rpm.sh 0.19.0 2.5.1
+./packaging/local-repo.sh 0.19.0
 sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
 sudo zypper refresh
 sudo zypper install warden
@@ -457,6 +460,10 @@ description: Use when about to edit Go code, before changing files.
   immediately and records the command as a distinct styled line in the
   transcript, followed by its output. Commands are unavailable while a turn is
   running.
+- **Copy mode**: press `F2` to release mouse capture for native terminal
+  selection/copy (`copy mode · drag to select · f2 restore mouse`); press `F2`
+  again to restore clickable options, jump-to-latest and mouse-wheel scrolling.
+  Keyboard navigation keeps working in copy mode.
 - **Consumption panel** with budget used, remaining and percentage, tokens
   (input/output/reasoning/cache/total), requests, per-model cost, proactive
   rate-limit windows, gateway counters, the active economy/compaction mode and

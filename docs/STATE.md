@@ -1,13 +1,21 @@
 # Project state
 
-Last updated: 2026-12-18 (0.18.2 fresh update checks, pinned engine CI and version pruning).
+Last updated: 2026-12-18 (0.19.0 F2 copy mode toggle).
 
 ## Current version
 
-`0.18.2` (tagged `v0.18.2`; the 0.13.0 external-integration evaluation remains a
+`0.19.0` (tagged `v0.19.0`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.19.0 — F2 copy mode toggle
+
+- Added `F2` to release mouse capture (`tea.DisableMouse`) for native terminal
+  text selection and copy while preserving keyboard navigation. Pressing `F2`
+  again restores mouse cell motion for clickable options/buttons,
+  jump-to-latest and wheel scrolling. Footer hints and notices show the active
+  mode, and `F2` works even while a question panel is open.
 
 ### 0.18.2 — fresh update checks, pinned engine CI and version pruning
 
@@ -391,6 +399,8 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.19.0: F2 copy-mode toggle, mouse command types, footer/help hints and
+  interaction compatibility tests.
 - 0.18.2: forced fresh `/update` check, stale-result rejection, pinned 2.5.1
   contract workflow and packaging prune behavior.
 - 0.18.1: slash command input cleanup, styled echo and clear/new/blocked
