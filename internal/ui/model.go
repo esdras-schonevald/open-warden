@@ -178,6 +178,7 @@ type Model struct {
 
 	showSidebar bool
 	details     bool
+	copyMode    bool
 	quitting    bool
 	lastStep    string
 	lastRender  time.Time
@@ -495,7 +496,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.interaction != nil && m.interaction.Kind == "question" && !m.interaction.AllowText {
 		key := msg.String()
-		if key != "esc" && key != "ctrl+c" && key != "enter" {
+		if key != "esc" && key != "ctrl+c" && key != "enter" && key != "f2" {
 			if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
 				idx := int(key[0] - '1')
 				if idx < len(m.interaction.Options) {
@@ -524,6 +525,14 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.showSidebar = !m.showSidebar
 		m.resize()
 		return m, nil
+	case "f2":
+		m.copyMode = !m.copyMode
+		if m.copyMode {
+			m.addNotice("copy mode: drag to select text · f2 restores mouse")
+			return m, tea.DisableMouse
+		}
+		m.addNotice("mouse mode: click, wheel and buttons enabled · f2 copy mode")
+		return m, tea.EnableMouseCellMotion
 	case "ctrl+o":
 		m.details = !m.details
 		m.render()
@@ -722,6 +731,7 @@ func (m *Model) command(line string) tea.Cmd {
 			"modes: /plan (edits denied) · /agent (edits allowed) · shift+tab toggles",
 			"details: ctrl+o toggles reasoning and tool input/output",
 			"scroll: pgup/pgdown · ctrl+u/ctrl+d half page · shift+up/down line · home/end · mouse wheel",
+			"copy: f2 releases the mouse for native terminal selection; f2 again restores click/wheel",
 			"input: enter sends · ctrl+j / alt+enter newline (shift+enter when the terminal reports it)",
 		}, "\n"))
 		return nil
