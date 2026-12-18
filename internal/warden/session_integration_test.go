@@ -531,6 +531,8 @@ func TestSessionIntegrationInteractiveTools(t *testing.T) {
 	}
 	var text strings.Builder
 	var interactions int
+	var toolFailures []string
+	var toolOutputs []string
 	deadline := time.After(45 * time.Second)
 loop:
 	for {
@@ -578,6 +580,10 @@ loop:
 				default:
 					t.Fatalf("unexpected extra interaction: %+v", inter)
 				}
+			case EventToolSuccess:
+				toolOutputs = append(toolOutputs, ev.Text)
+			case EventToolFailed:
+				toolFailures = append(toolFailures, ev.Text)
 			case EventExecutionFailed:
 				t.Fatalf("interactive tools failed: %s", ev.Err)
 			case EventExecutionOK:
@@ -589,6 +595,15 @@ loop:
 	}
 	if interactions != 3 {
 		t.Fatalf("got %d interactions, want 3", interactions)
+	}
+	if len(toolFailures) > 0 {
+		t.Fatalf("interactive tools reported failures: %v", toolFailures)
+	}
+	joined := strings.Join(toolOutputs, "\n")
+	for _, want := range []string{"User answered: Rust", "User answered: Fast", "User confirmed."} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("tool output missing %q: %q", want, joined)
+		}
 	}
 	if !strings.Contains(text.String(), "all interactions done") {
 		t.Fatalf("unexpected text: %q", text.String())

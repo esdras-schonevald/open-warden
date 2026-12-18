@@ -1,13 +1,21 @@
 # Project state
 
-Last updated: 2026-12-18 (0.19.0 F2 copy mode toggle).
+Last updated: 2026-12-18 (0.19.1 interactive tool output schemas).
 
 ## Current version
 
-`0.19.0` (tagged `v0.19.0`; the 0.13.0 external-integration evaluation remains a
+`0.19.1` (tagged `v0.19.1`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.19.1 — interactive tool output schemas
+
+- Fixed `question` and `confirm` tool results failing with `Tool result
+  declared output without an output schema` after the user clicked/answered.
+  The plugin now declares output schemas for `{answer}` and `{confirmed}` and
+  the integration test asserts there are no tool failures and that all answer
+  contents reach the model.
 
 ### 0.19.0 — F2 copy mode toggle
 
@@ -399,6 +407,8 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.19.1: interactive question/confirm output-schema and successful tool-result
+  integration assertions.
 - 0.19.0: F2 copy-mode toggle, mouse command types, footer/help hints and
   interaction compatibility tests.
 - 0.18.2: forced fresh `/update` check, stale-result rejection, pinned 2.5.1
