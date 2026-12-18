@@ -43,6 +43,7 @@ const (
 	roleReasoning
 	roleTool
 	roleToolSummary
+	roleCommand
 	roleNotice
 	roleError
 )
@@ -645,17 +646,31 @@ func (m *Model) requestAgentMode(mode string) tea.Cmd {
 	}
 }
 
+func (m *Model) resetInput() {
+	m.ta.Reset()
+	m.ta.SetHeight(5)
+	m.resizeInput()
+}
+
+func (m *Model) runCommand(text string) tea.Cmd {
+	m.resetInput()
+	m.follow = true
+	m.appendTranscript(message{role: roleCommand, text: text})
+	cmd := m.command(text)
+	m.render()
+	return cmd
+}
+
 func (m *Model) submit() tea.Cmd {
 	text := strings.TrimSpace(m.ta.Value())
 	if text == "" {
 		return nil
 	}
 	if strings.HasPrefix(text, "/") {
-		return m.command(text)
+		return m.runCommand(text)
 	}
 	m.trimTranscript()
-	m.ta.Reset()
-	m.ta.SetHeight(5)
+	m.resetInput()
 	m.messages = append(m.messages, message{role: roleUser, text: text})
 	m.assistantIdx, m.reasoningIdx = -1, -1
 	m.canRetry = false

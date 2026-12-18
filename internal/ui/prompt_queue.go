@@ -44,15 +44,14 @@ func (m *Model) submitQueued() tea.Cmd {
 	}
 	if strings.HasPrefix(text, "/") {
 		if m.starting || m.streaming {
+			m.resetInput()
 			m.addNotice("commands are unavailable while a turn is running")
 			return nil
 		}
-		return m.command(text)
+		return m.runCommand(text)
 	}
-	m.ta.Reset()
-	m.ta.SetHeight(5)
+	m.resetInput()
 	m.enqueuePrompt(text)
-	m.resizeInput()
 	if !m.streaming && !m.starting && m.session != nil {
 		return m.startQueuedTurn()
 	}

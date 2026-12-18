@@ -21,6 +21,7 @@ var (
 	styleFaint   = lipgloss.NewStyle().Foreground(lipgloss.Color("238"))
 	styleUser    = lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Bold(true)
 	styleQueued  = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
+	styleCommand = lipgloss.NewStyle().Background(lipgloss.Color("237")).Foreground(lipgloss.Color("153")).Bold(true)
 	styleWarden  = lipgloss.NewStyle().Foreground(lipgloss.Color("42")).Bold(true)
 	styleReason  = lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Italic(true)
 	styleTool    = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
@@ -432,6 +433,9 @@ func (m *Model) renderMessage(msg *message, width int) string {
 		return out
 	case roleToolSummary:
 		return m.renderToolSummary(msg, width)
+	case roleCommand:
+		line := truncateOneLine("⌘ "+msg.text, max(1, width-2))
+		return styleCommand.Width(max(1, width)).Render(" " + line)
 	case roleError:
 		return styleErr.Render("! " + wrapText(msg.text, width-2))
 	case roleNotice:
