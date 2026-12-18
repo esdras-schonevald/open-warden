@@ -150,6 +150,8 @@ type Prompt struct {
 // RunOptions tunes a single run.
 type RunOptions struct {
 	Timeout        time.Duration `yaml:"timeout"`
+	ToolTimeout    time.Duration `yaml:"tool_timeout"`
+	ToolRetries    int           `yaml:"tool_retries"`
 	PollInterval   time.Duration `yaml:"poll_interval"`
 	AutoApprove    *bool         `yaml:"auto_approve"`
 	EstDivisor     float64       `yaml:"estimate_divisor"`
@@ -236,6 +238,12 @@ func (c *Config) Defaults() {
 	if c.Run.Timeout == 0 {
 		c.Run.Timeout = 30 * time.Minute
 	}
+	if c.Run.ToolTimeout == 0 {
+		c.Run.ToolTimeout = 5 * time.Minute
+	}
+	if c.Run.ToolRetries == 0 {
+		c.Run.ToolRetries = 1
+	}
 	if c.Run.PollInterval == 0 {
 		c.Run.PollInterval = 2 * time.Second
 	}
@@ -299,6 +307,12 @@ func (c *Config) Validate() error {
 	}
 	if c.ContextWindow < 0 {
 		return fmt.Errorf("config: context_window must not be negative")
+	}
+	if c.Run.ToolTimeout < 0 {
+		return fmt.Errorf("config: run.tool_timeout must not be negative")
+	}
+	if c.Run.ToolRetries < 0 {
+		return fmt.Errorf("config: run.tool_retries must not be negative")
 	}
 	for i, path := range c.Skills.Paths {
 		if strings.TrimSpace(path) == "" {

@@ -82,6 +82,10 @@ the user.
     messages are dimmed with a `queued` badge and turn blue once sent; multiple
     queued messages are coalesced into one prompt (oldest batch first when the
     context budget is exceeded) so the agent catches up in one request.
+22. Engine tool calls are guarded by an execution timeout (`run.tool_timeout`,
+    default 5m) and conservative retries (`run.tool_retries`, default 1 for
+    read-only/idempotent tools on timeouts or transient errors); mutating
+    commands and edits are never retried automatically.
 
 ## Project docs
 
@@ -101,9 +105,9 @@ the user.
 Download `Warden-<version>-x86_64.AppImage` from the GitHub release, then:
 
 ```bash
-chmod +x Warden-0.17.0-x86_64.AppImage
+chmod +x Warden-0.18.0-x86_64.AppImage
 mkdir -p ~/.local/bin
-mv Warden-0.17.0-x86_64.AppImage ~/.local/bin/warden
+mv Warden-0.18.0-x86_64.AppImage ~/.local/bin/warden
 
 warden tui -m deepseek-flash --budget 2.00
 warden run -m deepseek-flash "Fix the failing tests"
@@ -125,8 +129,8 @@ and use `bin/warden`); it has no FUSE dependency.
 The GitHub release also carries an RPM (same payload as the tarball):
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.17.0/warden-0.17.0-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.17.0-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.18.0/warden-0.18.0-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.18.0-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 
@@ -146,8 +150,8 @@ The OBS recipe repackages the portable tarball; OBS signs the RPM.
 For a local repository (no OBS account), build the RPM and run the helper:
 
 ```bash
-./packaging/build-rpm.sh 0.17.0 2.5.1
-./packaging/local-repo.sh 0.17.0
+./packaging/build-rpm.sh 0.18.0 2.5.1
+./packaging/local-repo.sh 0.18.0
 sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
 sudo zypper refresh
 sudo zypper install warden
@@ -713,6 +717,8 @@ skills:
 
 run:
   timeout: 30m
+  tool_timeout: 5m
+  tool_retries: 1
   poll_interval: 2s
   auto_approve: true
 ```

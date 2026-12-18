@@ -1,13 +1,25 @@
 # Project state
 
-Last updated: 2026-12-18 (0.17.0 async TUI prompt queue).
+Last updated: 2026-12-18 (0.18.0 internal tool timeouts and safe retries).
 
 ## Current version
 
-`0.17.0` (tagged `v0.17.0`; the 0.13.0 external-integration evaluation remains a
+`0.18.0` (tagged `v0.18.0`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.18.0 — internal tool timeouts and safe retries
+
+- Added an embedded tool-guard plugin for one-shot and interactive engine
+  sessions. Every engine tool call except interactive prompts is wrapped with a
+  configurable execution timeout (`run.tool_timeout`, default 5m) that aborts
+  the tool context and rejects the call even if the underlying process ignores
+  cancellation, preventing internal processes from stalling the session.
+- Read-only/idempotent tools retry on timeouts and transient errors with
+  `run.tool_retries` (default 1, bounded backoff); mutating tools (`execute`,
+  shell, edits, writes, patches) are never retried automatically. The guard
+  preserves the parent abort signal and skips `question`/`confirm`.
 
 ### 0.17.0 — async TUI prompt queue
 
@@ -356,6 +368,8 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.18.0: tool guard config/plugin injection and real-engine execute timeout
+  integration test.
 - 0.17.0: prompt queue batching/splitting/priority, unread/delivered styling
   and send-failure restore tests.
 - 0.16.0: tool summary category/ratio/grammar, live line, failure/interruption

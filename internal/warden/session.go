@@ -298,6 +298,8 @@ func (r *Runner) prepareEngineConfig(primary, workdir string) ([]string, func(),
 		MCP:          r.mcpServers(),
 		Skills:       skillPaths,
 		Interactive:  true,
+		ToolTimeout:  r.Cfg.Run.ToolTimeout,
+		ToolRetries:  r.Cfg.Run.ToolRetries,
 	})
 }
 

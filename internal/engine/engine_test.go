@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/esdras-schonevald/open-warden/internal/config"
 )
@@ -369,6 +370,49 @@ func TestPrepareConfigMCP(t *testing.T) {
 	servers, _ := mcp["servers"].(map[string]any)
 	if _, ok := servers["playwright"]; !ok {
 		t.Fatalf("mcp server missing: %s", raw)
+	}
+}
+
+func TestPrepareConfigToolGuard(t *testing.T) {
+	env, cleanup, err := PrepareConfig(ConfigOptions{
+		ToolTimeout: 30 * time.Second,
+		ToolRetries: 2,
+		Interactive: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	values := map[string]string{}
+	for _, kv := range env {
+		if i := strings.Index(kv, "="); i > 0 {
+			values[kv[:i]] = kv[i+1:]
+		}
+	}
+	if values["WARDEN_TOOL_TIMEOUT_MS"] != "30000" || values["WARDEN_TOOL_RETRIES"] != "2" {
+		t.Fatalf("tool guard env missing: %v", env)
+	}
+	raw, err := os.ReadFile(values["OPENCODE_CONFIG"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Plugins []string `json:"plugins"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Plugins) != 2 {
+		t.Fatalf("plugins = %v", doc.Plugins)
+	}
+	for _, dir := range doc.Plugins {
+		if _, err := os.Stat(filepath.Join(dir, "index.js")); err != nil {
+			t.Fatalf("plugin file missing in %s: %v", dir, err)
+		}
+	}
+	guard, _ := os.ReadFile(filepath.Join(doc.Plugins[1], "index.js"))
+	if !strings.Contains(string(guard), "warden.tool-guard") {
+		t.Fatalf("tool guard body missing: %s", guard)
 	}
 }
 
