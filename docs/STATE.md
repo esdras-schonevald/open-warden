@@ -1,13 +1,29 @@
 # Project state
 
-Last updated: 2026-12-13 (0.14.0 skills, balance, self-update and TUI polish).
+Last updated: 2026-12-18 (0.15.0 interactive tool calls and resilient TUI sessions).
 
 ## Current version
 
-`0.14.0` (tagged `v0.14.0`; the 0.13.0 external-integration evaluation remains a
+`0.15.0` (tagged `v0.15.0`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.15.0 — interactive tools and resilient TUI sessions
+
+- Added interactive tool calls to the TUI: `question` asks one question with
+  2–3 clickable options plus free-text input (disabled by `--only-options` /
+  `only_options`), and `confirm` shows a clickable confirmation button before
+  execution. The engine plugin is embedded in the binary and loaded only for
+  interactive sessions; `/cancel` dismisses a pending prompt.
+- Fixed sessions freezing when the engine event stream drops: the SSE stream
+  reconnects with bounded backoff, reconciles the turn outcome through the
+  session API, and emits a terminal failure if recovery is impossible. The TUI
+  clears streaming state and accepts input again; `Esc` interrupts without
+  blocking the event loop and restores state on error.
+- Bounded engine HTTP calls with timeouts, retries only for transient
+  idempotent GETs, and watches silent turns for missed completion events to
+  protect the interface from internal process deadlocks.
 
 ### 0.14.0 — TUI polish, skills, balance and updates
 
@@ -299,10 +315,13 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.15.0: interactive question/confirm panel, engine plugin and form API tests;
+  stream reconnect/failure, API timeout/retry, stale-state reconciliation and
+  silent-turn recovery tests.
 - 0.14.0: Markdown render/cache tests, skills discovery/validation/injection
   tests, balance parsing/lookup tests, and update version-compare, cache and
   install-detection tests.
-- `go build ./...`, `go vet ./...` and `go test ./...` pass on the 0.14.0 tree.
+- `go build ./...`, `go vet ./...` and `go test ./...` pass on the 0.15.0 tree.
 
 ## Known limitations
 

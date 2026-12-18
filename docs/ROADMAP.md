@@ -55,6 +55,7 @@ release only while the mistake is still fresh, and record the correction in
 | 0.13.2 | Fix: surface engine startup/version stderr and document Docker `/data` permissions (`--user`/volume ownership) | 2.5.1 | $0.20 | done |
 | 0.13.3 | Distribution A+B: AppImage/tarball, openSUSE RPM, `/usr/bin/warden` wrapper, OBS recipe; local `zypper` install tested | 2.5.1 | $0.75 | done |
 | 0.14.0 | Skills, provider balance and self-update; TUI Markdown, collapsed details and jump to latest | 2.5.1 | $1.00 | done |
+| 0.15.0 | TUI interactive question/confirm tool calls; event-stream reconnect, engine API timeouts/retries and session recovery | 2.5.1 | $1.00 | done |
 | next | Distribution B2: publish the OBS `home:` repo so `zypper install warden` works by name (requires OBS account) | 2.5.1 | $0.50 | next |
 
 Version numbers in the first column are historical except `next`, which
@@ -62,7 +63,8 @@ takes the next free tag when the work ships.
 
 Envelope for the 0.9.0–0.13.3 milestones: **8.5–22.5M input tokens, 0.8–2.2M
 output tokens, US$ 1–3 at flash prices**, with a **US$ 4–6 reserve** for rework.
-The 0.14.0 delivery adds its own US$ 1.00 envelope.
+The 0.14.0 delivery adds its own US$ 1.00 envelope. The 0.15.0 delivery adds
+another US$ 1.00 envelope.
 
 ## 0.9.1 acceptance criteria
 
