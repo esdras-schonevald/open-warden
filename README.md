@@ -95,9 +95,9 @@ the user.
 Download `Warden-<version>-x86_64.AppImage` from the GitHub release, then:
 
 ```bash
-chmod +x Warden-0.15.1-x86_64.AppImage
+chmod +x Warden-0.15.2-x86_64.AppImage
 mkdir -p ~/.local/bin
-mv Warden-0.15.1-x86_64.AppImage ~/.local/bin/warden
+mv Warden-0.15.2-x86_64.AppImage ~/.local/bin/warden
 
 warden tui -m deepseek-flash --budget 2.00
 warden run -m deepseek-flash "Fix the failing tests"
@@ -119,8 +119,8 @@ and use `bin/warden`); it has no FUSE dependency.
 The GitHub release also carries an RPM (same payload as the tarball):
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.15.1/warden-0.15.1-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.15.1-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.15.2/warden-0.15.2-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.15.2-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 
@@ -140,8 +140,8 @@ The OBS recipe repackages the portable tarball; OBS signs the RPM.
 For a local repository (no OBS account), build the RPM and run the helper:
 
 ```bash
-./packaging/build-rpm.sh 0.15.1 2.5.1
-./packaging/local-repo.sh 0.15.1
+./packaging/build-rpm.sh 0.15.2 2.5.1
+./packaging/local-repo.sh 0.15.2
 sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
 sudo zypper refresh
 sudo zypper install warden
