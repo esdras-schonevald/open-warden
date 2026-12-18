@@ -24,6 +24,12 @@ import (
 // nor the config sets a budget and the provider balance is unavailable.
 const DefaultSessionBudget = 2.00
 
+const (
+	streamReconnectAttempts = 5
+	streamReconnectMin      = 200 * time.Millisecond
+	streamReconnectMax      = 2 * time.Second
+)
+
 // SessionEventKind classifies a streamed interactive event.
 type SessionEventKind string
 
@@ -134,24 +140,27 @@ type Session struct {
 	events   chan SessionEvent
 	evCancel context.CancelFunc
 
-	mu         sync.Mutex
-	model      string
-	agent      string
-	status     string
-	turns      int
-	budget     float64
-	spent      float64
-	imageBase  float64
-	imageCount int
-	usage      *usage.Report
-	fallbacks  []report.FallbackEvent
-	rateWaits  int
-	lastPrompt string
-	lastInput  string
-	lastMsgID  string
-	attempt    int
-	closed     bool
-	wg         sync.WaitGroup
+	mu          sync.Mutex
+	model       string
+	agent       string
+	status      string
+	turns       int
+	budget      float64
+	spent       float64
+	imageBase   float64
+	imageCount  int
+	usage       *usage.Report
+	fallbacks   []report.FallbackEvent
+	rateWaits   int
+	lastPrompt  string
+	lastInput   string
+	lastMsgID   string
+	attempt     int
+	turnStarted int64
+	lastEvent   time.Time
+	streamRetry time.Duration
+	closed      bool
+	wg          sync.WaitGroup
 }
 
 // StartSession starts a private engine server and creates a session.
@@ -252,11 +261,11 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 	}
 	evCtx, evCancel := context.WithCancel(sctx)
 	s.evCancel = evCancel
-	stream, errc := srv.Events(evCtx)
+	stream, errc, ready := srv.Events(evCtx)
 	s.wg.Add(2)
 	go func() {
 		defer s.wg.Done()
-		s.consume(stream, errc)
+		s.consume(evCtx, stream, errc, ready)
 	}()
 	go func() {
 		defer s.wg.Done()
@@ -347,6 +356,7 @@ func (s *Session) Send(ctx context.Context, text string) error {
 	msgID := engine.NewMessageID()
 	s.mu.Lock()
 	s.status = "streaming"
+	s.turnStarted = time.Now().UnixMilli()
 	s.mu.Unlock()
 	if err := s.server.Prompt(ctx, s.ID, prompt, msgID); err != nil {
 		s.setStatus("error")
@@ -395,6 +405,7 @@ func (s *Session) Retry(ctx context.Context) error {
 	s.addFallback(current, next, string(engine.ErrUnavailable), "main")
 	s.mu.Lock()
 	s.status = "streaming"
+	s.turnStarted = time.Now().UnixMilli()
 	s.mu.Unlock()
 	if err := s.server.Prompt(ctx, s.ID, prompt, msgID); err != nil {
 		s.setStatus("error")
@@ -417,7 +428,15 @@ func (s *Session) Interrupt(ctx context.Context) error {
 	if err := s.server.Interrupt(ctx, s.ID); err != nil {
 		return err
 	}
-	s.setStatus("interrupted")
+	s.mu.Lock()
+	wasStreaming := s.status == "streaming"
+	if wasStreaming {
+		s.status = "interrupted"
+	}
+	s.mu.Unlock()
+	if wasStreaming {
+		s.emit(SessionEvent{Kind: EventInterrupted})
+	}
 	return nil
 }
 
@@ -616,20 +635,169 @@ func (s *Session) emit(ev SessionEvent) {
 	}
 }
 
-func (s *Session) consume(stream <-chan engineserver.Event, errc <-chan error) {
-	for ev := range stream {
-		s.handle(ev)
+func (s *Session) consume(ctx context.Context, stream <-chan engineserver.Event, errc, ready <-chan error) {
+	base := s.streamRetry
+	if base <= 0 {
+		base = streamReconnectMin
+	}
+	delay := base
+	failures := 0
+	for {
+		readyErr := waitReady(ctx, ready)
+		if ctx.Err() != nil {
+			return
+		}
+		reason := readyErr
+		if readyErr == nil {
+			connectedAt := time.Now()
+			received := false
+			for ev := range stream {
+				received = true
+				s.handle(ev)
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			reason = streamEndError(errc)
+			if received || time.Since(connectedAt) >= time.Second {
+				failures = 0
+				delay = base
+			}
+		}
+		if reason == nil {
+			reason = errors.New("connection closed")
+		}
+		failures++
+		if failures > streamReconnectAttempts {
+			s.failStream(reason)
+			return
+		}
+		if failures == 1 {
+			s.emit(SessionEvent{Kind: EventNotice, Text: "engine event stream lost (" + engine.Sanitize(reason.Error()) + "), reconnecting…"})
+		}
+		if waitCtx(ctx, delay) != nil {
+			return
+		}
+		delay *= 2
+		if delay > streamReconnectMax {
+			delay = streamReconnectMax
+		}
+		statusCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		state, statusErr := s.server.SessionStatus(statusCtx, s.ID)
+		cancel()
+		if statusErr == nil {
+			s.reconcileState(state)
+		} else if s.server.Exited() {
+			s.failStream(fmt.Errorf("%v: %v", reason, statusErr))
+			return
+		}
+		stream, errc, ready = s.server.Events(ctx)
+	}
+}
+
+func waitReady(ctx context.Context, ready <-chan error) error {
+	if ready == nil {
+		return nil
 	}
 	select {
-	case err := <-errc:
-		if err != nil && s.ctx.Err() == nil {
-			s.emit(SessionEvent{Kind: EventNotice, Text: "engine event stream: " + engine.Sanitize(err.Error())})
+	case err, ok := <-ready:
+		if !ok {
+			return errors.New("connection closed before ready")
 		}
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func streamEndError(errc <-chan error) error {
+	if errc != nil {
+		select {
+		case err, ok := <-errc:
+			if ok && err != nil {
+				return err
+			}
+		default:
+		}
+	}
+	return errors.New("connection closed")
+}
+
+func waitCtx(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+func (s *Session) completeTurn(status string, ev SessionEvent) bool {
+	s.mu.Lock()
+	if s.status != "streaming" {
+		s.mu.Unlock()
+		return false
+	}
+	s.status = status
+	s.mu.Unlock()
+	s.emit(ev)
+	return true
+}
+
+func (s *Session) reconcileState(state engineserver.SessionState) {
+	if state.Busy {
+		return
+	}
+	s.mu.Lock()
+	if s.status != "streaming" {
+		s.mu.Unlock()
+		return
+	}
+	started := s.turnStarted
+	s.mu.Unlock()
+	if state.Outcome == "" && state.IdleAt == 0 {
+		return
+	}
+	if started > 0 && state.IdleAt > 0 && state.IdleAt < started {
+		return
+	}
+	switch state.Outcome {
+	case "interrupted":
+		s.completeTurn("interrupted", SessionEvent{Kind: EventInterrupted})
+	case "failed":
+		s.completeTurn("error", SessionEvent{Kind: EventExecutionFailed, Err: "engine execution failed while the event stream was disconnected"})
 	default:
+		s.completeTurn("idle", SessionEvent{Kind: EventExecutionOK})
+	}
+}
+
+func (s *Session) failStream(reason error) {
+	msg := "engine event stream lost"
+	if reason != nil {
+		msg += ": " + engine.Sanitize(reason.Error())
+	}
+	s.mu.Lock()
+	streaming := s.status == "streaming"
+	if streaming {
+		s.status = "error"
+	}
+	s.mu.Unlock()
+	if streaming {
+		s.emit(SessionEvent{Kind: EventExecutionFailed, Err: msg})
+	} else {
+		s.emit(SessionEvent{Kind: EventNotice, Text: msg})
 	}
 }
 
 func (s *Session) handle(ev engineserver.Event) {
+	s.mu.Lock()
+	s.lastEvent = time.Now()
+	s.mu.Unlock()
 	var base struct {
 		SessionID string `json:"sessionID"`
 	}
@@ -770,11 +938,9 @@ func (s *Session) handle(ev engineserver.Event) {
 		s.setStatus("streaming")
 		s.emit(SessionEvent{Kind: EventExecutionStart})
 	case "session.execution.succeeded":
-		s.setStatus("idle")
-		s.emit(SessionEvent{Kind: EventExecutionOK})
+		s.completeTurn("idle", SessionEvent{Kind: EventExecutionOK})
 	case "session.execution.interrupted":
-		s.setStatus("interrupted")
-		s.emit(SessionEvent{Kind: EventInterrupted})
+		s.completeTurn("interrupted", SessionEvent{Kind: EventInterrupted})
 	case "session.execution.failed":
 		var d struct {
 			Error struct {
@@ -787,11 +953,9 @@ func (s *Session) handle(ev engineserver.Event) {
 		if msg == "" {
 			msg = "engine execution failed"
 		}
-		s.setStatus("error")
-		s.emit(SessionEvent{Kind: EventExecutionFailed, Err: engine.Sanitize(msg), Text: d.Error.Type})
+		s.completeTurn("error", SessionEvent{Kind: EventExecutionFailed, Err: engine.Sanitize(msg), Text: d.Error.Type})
 	case "session.idle":
-		s.setStatus("idle")
-		s.emit(SessionEvent{Kind: EventExecutionOK})
+		s.completeTurn("idle", SessionEvent{Kind: EventExecutionOK})
 	case "permission.asked":
 		var d struct {
 			ID        string   `json:"id"`
@@ -934,6 +1098,7 @@ func (s *Session) watchBudget(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			s.reconcileIfSilent(ctx, interval)
 			rep := s.collect()
 			if rep == nil {
 				continue
@@ -958,6 +1123,26 @@ func (s *Session) watchBudget(ctx context.Context) {
 			}
 		}
 	}
+}
+
+func (s *Session) reconcileIfSilent(ctx context.Context, interval time.Duration) {
+	s.mu.Lock()
+	streaming := s.status == "streaming"
+	silent := s.lastEvent.IsZero() || time.Since(s.lastEvent) >= interval
+	s.mu.Unlock()
+	if !streaming || !silent {
+		return
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	state, err := s.server.SessionStatus(callCtx, s.ID)
+	if err != nil {
+		if s.server.Exited() {
+			s.failStream(err)
+		}
+		return
+	}
+	s.reconcileState(state)
 }
 
 func (s *Session) collect() *usage.Report {
