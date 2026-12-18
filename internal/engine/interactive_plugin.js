@@ -97,6 +97,14 @@ export default {
           required: ["question", "options"],
           additionalProperties: false,
         },
+        output: {
+          type: "object",
+          properties: {
+            answer: { type: "string" },
+          },
+          required: ["answer"],
+          additionalProperties: false,
+        },
         execute: async (args, toolCtx) => {
           const question = String(args.question || "").trim();
           if (!question) throw new Error("question must not be empty");
@@ -144,6 +152,14 @@ export default {
             },
           },
           required: ["message"],
+          additionalProperties: false,
+        },
+        output: {
+          type: "object",
+          properties: {
+            confirmed: { type: "boolean" },
+          },
+          required: ["confirmed"],
           additionalProperties: false,
         },
         execute: async (args, toolCtx) => {
