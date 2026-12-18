@@ -1,13 +1,26 @@
 # Project state
 
-Last updated: 2026-12-18 (0.18.1 slash command echo and input cleanup).
+Last updated: 2026-12-18 (0.18.2 fresh update checks, pinned engine CI and version pruning).
 
 ## Current version
 
-`0.18.1` (tagged `v0.18.1`; the 0.13.0 external-integration evaluation remains a
+`0.18.2` (tagged `v0.18.2`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.18.2 — fresh update checks, pinned engine CI and version pruning
+
+- `/update` now always requests a fresh GitHub release check (`force=true`),
+  ignores the 24h cache/previous check result and rejects stale background
+  results while a forced check is pending. This fixes the TUI staying on an old
+  cached latest release.
+- `engine-contract` CI only tests the bundled pinned engine 2.5.1; the legacy
+  2.0.29 matrix entry was removed and the interactive minimum is now 2.5.1.
+  Local TUI/packages always consume the bundled `/usr/libexec/warden/opencode`.
+- Packaging now keeps only the newest local versions: `packaging/local-repo.sh`
+  deletes older RPMs and repodata before rebuilding, and the RPM/AppImage build
+  scripts prune obsolete artifacts from `dist/`.
 
 ### 0.18.1 — slash command echo and input cleanup
 
@@ -342,9 +355,9 @@ bump for this decision.
 
 - `go test ./...` and `go vet ./...` pass.
 - `TestRunIntegration` (one-shot) and `TestSessionIntegration` (serve/SSE) pass
-  against **2.0.29**, **2.3.0** and **2.5.1**. They are skipped when no engine
+  against the pinned **2.5.1**. They are skipped when no engine
   binary is present, so the normal CI stays hermetic; the `engine-contract`
-  workflow downloads 2.0.29 and 2.5.1 and runs them explicitly.
+  workflow downloads the pinned 2.5.1 and runs it explicitly.
 - PTY smoke test of the TUI with a fake OpenAI-compatible provider: splash,
   logo, version, prompt, streaming, consumption panel, idle and session
   cleanup.
@@ -378,6 +391,8 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.18.2: forced fresh `/update` check, stale-result rejection, pinned 2.5.1
+  contract workflow and packaging prune behavior.
 - 0.18.1: slash command input cleanup, styled echo and clear/new/blocked
   command tests.
 - 0.18.0: tool guard config/plugin injection and real-engine execute timeout
@@ -392,7 +407,7 @@ bump for this decision.
 - 0.14.0: Markdown render/cache tests, skills discovery/validation/injection
   tests, balance parsing/lookup tests, and update version-compare, cache and
   install-detection tests.
-- `go build ./...`, `go vet ./...` and `go test ./...` pass on the 0.15.0 tree.
+- `go build ./...`, `go vet ./...` and `go test ./...` pass on the 0.18.2 tree.
 
 ## Known limitations
 
@@ -404,7 +419,7 @@ bump for this decision.
   through the engine's `plan` agent, but shell commands still run with the
   container user's permissions and auto-approve remains on.
 - The TUI uses the engine's local HTTP API, documented by the engine as
-  experimental. It is pinned and covered by integration tests for 2.0.29.
+  experimental. It is pinned and covered by integration tests for 2.5.1.
 - Input compaction is deterministic and conservative, but it is still lossy at
   the provider boundary; the side file is the source of truth for recall.
 - Retention is manual (`gc`); there is no background scheduler. The recall MCP

@@ -25,7 +25,7 @@ import (
 // Minimum engine versions for optional features. The plain one-shot path has
 // no hard minimum, but the interactive server and image generation do.
 const (
-	MinInteractive = "2.0.29"
+	MinInteractive = "2.5.1"
 	MinImage       = "2.2.2"
 	MinCodeMode    = "2.5.1"
 	MinSkills      = "2.5.1"

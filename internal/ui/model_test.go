@@ -15,6 +15,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/balance"
 	"github.com/esdras-schonevald/open-warden/internal/config"
 	"github.com/esdras-schonevald/open-warden/internal/economy"
+	"github.com/esdras-schonevald/open-warden/internal/update"
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
@@ -528,6 +529,33 @@ func TestInterruptErrorRestoresStreamingStatus(t *testing.T) {
 	}
 	if !strings.Contains(m.View(), "interrupt: timeout") {
 		t.Fatalf("interrupt error not shown: %q", m.View())
+	}
+}
+
+func TestUpdateCommandForcesFreshCheckAndIgnoresStaleResult(t *testing.T) {
+	m := testModel(t)
+	m.updateChecked = true
+	m.updateInfo = update.Info{Current: "0.14.0", Latest: "v0.14.0", Available: false}
+	m.ta.SetValue("/update")
+	_, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("/update did not start a fresh check")
+	}
+	if !m.pendingUpdate || !m.updateChecking {
+		t.Fatalf("update state not armed: pending=%v checking=%v", m.pendingUpdate, m.updateChecking)
+	}
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "checking for updates") || strings.Contains(view, "up to date") {
+		t.Fatalf("unexpected update feedback: %q", view)
+	}
+	// A stale background result must not satisfy the pending forced check.
+	_, _ = m.Update(updateMsg{info: update.Info{Current: "0.14.0", Latest: "v0.14.0", Available: false}, forced: false})
+	if !m.pendingUpdate || m.updateInfo.Latest != "v0.14.0" {
+		t.Fatalf("stale background result consumed pending update: %+v", m.updateInfo)
+	}
+	_, _ = m.Update(updateMsg{info: update.Info{Current: "0.14.0", Latest: "v0.18.2", Available: true}, forced: true})
+	if m.pendingUpdate || m.updateChecking || m.updateInfo.Latest != "v0.18.2" || !m.updateChecked {
+		t.Fatalf("forced result not applied: %+v pending=%v checking=%v", m.updateInfo, m.pendingUpdate, m.updateChecking)
 	}
 }
 

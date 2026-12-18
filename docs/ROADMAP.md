@@ -62,6 +62,7 @@ release only while the mistake is still fresh, and record the correction in
 | 0.17.0 | TUI async prompt queue: unread/delivered styling, coalesced follow-up batch and context-budget splitting | 2.5.1 | $0.50 | done |
 | 0.18.0 | Internal tool guard: per-tool execution timeout and safe read-only retries for execute/shell/MCP tools | 2.5.1 | $0.50 | done |
 | 0.18.1 | TUI slash command input cleanup and styled command echo in the transcript | 2.5.1 | $0.20 | done |
+| 0.18.2 | Fresh `/update` check, pinned 2.5.1 engine contract CI and keep-only-latest local packaging | 2.5.1 | $0.20 | done |
 | next | Distribution B2: publish the OBS `home:` repo so `zypper install warden` works by name (requires OBS account) | 2.5.1 | $0.50 | next |
 
 Version numbers in the first column are historical except `next`, which

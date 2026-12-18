@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: ["2.0.29", "2.5.1"]
+        engine: ["2.5.1"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

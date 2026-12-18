@@ -88,6 +88,9 @@ the user.
     commands and edits are never retried automatically.
 23. Slash commands in the TUI clear the input immediately and render as a
     distinct styled command line in the transcript before their output.
+24. `/update` always forces a fresh GitHub release check, local packaging
+    scripts prune obsolete versions, and CI only contracts the pinned 2.5.1
+    engine.
 
 ## Project docs
 
@@ -107,9 +110,9 @@ the user.
 Download `Warden-<version>-x86_64.AppImage` from the GitHub release, then:
 
 ```bash
-chmod +x Warden-0.18.1-x86_64.AppImage
+chmod +x Warden-0.18.2-x86_64.AppImage
 mkdir -p ~/.local/bin
-mv Warden-0.18.1-x86_64.AppImage ~/.local/bin/warden
+mv Warden-0.18.2-x86_64.AppImage ~/.local/bin/warden
 
 warden tui -m deepseek-flash --budget 2.00
 warden run -m deepseek-flash "Fix the failing tests"
@@ -131,8 +134,8 @@ and use `bin/warden`); it has no FUSE dependency.
 The GitHub release also carries an RPM (same payload as the tarball):
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.18.1/warden-0.18.1-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.18.1-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.18.2/warden-0.18.2-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.18.2-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 
@@ -152,8 +155,8 @@ The OBS recipe repackages the portable tarball; OBS signs the RPM.
 For a local repository (no OBS account), build the RPM and run the helper:
 
 ```bash
-./packaging/build-rpm.sh 0.18.1 2.5.1
-./packaging/local-repo.sh 0.18.1
+./packaging/build-rpm.sh 0.18.2 2.5.1
+./packaging/local-repo.sh 0.18.2
 sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
 sudo zypper refresh
 sudo zypper install warden
@@ -239,11 +242,12 @@ make test           # unit + integration tests
 
 ## Engine compatibility
 
-The Docker image pins engine **2.5.1**. Unit tests stay hermetic; the
-`engine-contract` workflow runs the one-shot and serve/SSE integration tests
-against **2.0.29** (the previous pin) and **2.5.1** (the current pin).
-`warden doctor` reports the engine version and whether it is new enough for
-the interactive interface (≥ 2.0.29) and image generation (≥ 2.2.2).
+The Docker image and packages bundle engine **2.5.1**, and the TUI/run use
+that bundled binary by default. Unit tests stay hermetic; the `engine-contract`
+workflow runs the one-shot and serve/SSE integration tests against the pinned
+**2.5.1** engine. `warden doctor` reports the engine version and whether it is
+new enough for the interactive interface (≥ 2.5.1) and image generation
+(≥ 2.2.2).
 
 ## CLI
 

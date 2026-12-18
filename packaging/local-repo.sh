@@ -9,7 +9,7 @@
 set -euo pipefail
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-VERSION="${1:-0.18.1}"
+VERSION="${1:-0.18.2}"
 REPO="${2:-$ROOT/dist/repo}"
 ARCH_DIR="$REPO/x86_64"
 RPM="$ROOT/dist/warden-${VERSION}-0.x86_64.rpm"
@@ -19,6 +19,10 @@ if [ ! -f "$RPM" ]; then
   exit 1
 fi
 mkdir -p "$ARCH_DIR"
+# Keep only the target RPM in the local repository so updates do not
+# accumulate obsolete versions and stale repodata.
+find "$ARCH_DIR" -maxdepth 1 -type f -name 'warden-*.rpm' ! -name "warden-${VERSION}-0.x86_64.rpm" -delete
+rm -rf "$ARCH_DIR/repodata"
 cp -f "$RPM" "$ARCH_DIR/"
 
 if command -v createrepo_c >/dev/null 2>&1; then

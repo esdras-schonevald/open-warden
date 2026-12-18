@@ -38,6 +38,7 @@ cp "$ROOT/LICENSE" "$TOPDIR/SOURCES/LICENSE"
 
 echo "==> rpmbuild"
 rpmbuild -bb --define "_topdir $TOPDIR" --define "warden_version $VERSION" "$TOPDIR/SPECS/warden.spec"
+rm -f "$DIST"/warden-*-0.x86_64.rpm
 find "$TOPDIR/RPMS" -name '*.rpm' -exec cp -v {} "$DIST/" \;
 echo "==> RPMs in $DIST"
 ls -lh "$DIST"/warden-*.rpm

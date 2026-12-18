@@ -91,8 +91,9 @@ type balanceMsg struct {
 	model string
 }
 type updateMsg struct {
-	info update.Info
-	err  error
+	info   update.Info
+	err    error
+	forced bool
 }
 type updateInstallMsg struct {
 	path    string
@@ -407,6 +408,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmds...)
 	case updateMsg:
+		if !msg.forced && (m.updateChecked || m.pendingUpdate) {
+			return m, nil
+		}
 		m.updateChecking = false
 		m.updateChecked = true
 		if msg.err != nil && msg.info.Latest == "" {
@@ -820,13 +824,6 @@ func (m *Model) command(line string) tea.Cmd {
 			m.addNotice("wait for the current turn to finish before updating")
 			return nil
 		}
-		if m.updateInfo.Available {
-			return m.startUpdate()
-		}
-		if m.updateChecked && m.updateErr == "" {
-			m.addNotice("warden is up to date")
-			return nil
-		}
 		m.pendingUpdate = true
 		m.updateChecking = true
 		m.addNotice("checking for updates…")
@@ -1073,7 +1070,7 @@ func (m *Model) updateCmd(force bool) tea.Cmd {
 		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
 		info, err := update.Check(callCtx, current, stateFile, update.DefaultTTL, force)
-		return updateMsg{info: info, err: err}
+		return updateMsg{info: info, err: err, forced: force}
 	}
 }
 
