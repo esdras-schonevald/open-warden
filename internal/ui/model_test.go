@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -480,6 +481,44 @@ func TestSidebarClippedToBody(t *testing.T) {
 	view := m.View()
 	if lines := strings.Count(view, "\n") + 1; lines > m.height {
 		t.Fatalf("view has %d lines for a %d-line terminal", lines, m.height)
+	}
+}
+
+func TestStreamFailureUnlocksStreamingUI(t *testing.T) {
+	m := testModel(t)
+	m.session = &warden.Session{ID: "ses_test"}
+	m.streaming = true
+	m.status = "streaming"
+	m.handleEvent(warden.SessionEvent{
+		Kind:      warden.EventExecutionFailed,
+		SessionID: "ses_test",
+		Err:       "engine event stream lost",
+	})
+	if m.streaming {
+		t.Fatal("streaming flag stayed set after stream failure")
+	}
+	if m.status != "error" {
+		t.Fatalf("status = %q, want error", m.status)
+	}
+	if !m.canRetry {
+		t.Fatal("retry should be enabled after a failed turn")
+	}
+	if !strings.Contains(m.View(), "engine event stream lost") {
+		t.Fatalf("stream failure not shown: %q", m.View())
+	}
+}
+
+func TestInterruptErrorRestoresStreamingStatus(t *testing.T) {
+	m := testModel(t)
+	m.session = &warden.Session{ID: "ses_test"}
+	m.streaming = true
+	m.status = "interrupting"
+	_, _ = m.Update(interruptMsg{err: errors.New("timeout")})
+	if !m.streaming || m.status != "streaming" {
+		t.Fatalf("interrupt failure left status=%q streaming=%v", m.status, m.streaming)
+	}
+	if !strings.Contains(m.View(), "interrupt: timeout") {
+		t.Fatalf("interrupt error not shown: %q", m.View())
 	}
 }
 

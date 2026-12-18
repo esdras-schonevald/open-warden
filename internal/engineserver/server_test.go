@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEnvWithOverrides(t *testing.T) {
@@ -53,6 +54,77 @@ func TestReplyAndCancelForm(t *testing.T) {
 	}
 	if method != http.MethodDelete || path != "/api/session/ses_1/form/frm_1" || !strings.Contains(query, "dismissed") {
 		t.Fatalf("unexpected cancel: %s %s %s", method, path, query)
+	}
+}
+
+func TestSessionStatus(t *testing.T) {
+	busy := false
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/session/ses_1" {
+			http.NotFound(w, r)
+			return
+		}
+		body := `{"data":{"id":"ses_1","outcome":"succeeded","time":{"created":1,"updated":2,"busy":10,"idle":20}}}`
+		if busy {
+			body = `{"data":{"id":"ses_1","outcome":"succeeded","time":{"created":1,"updated":2,"busy":30,"idle":20}}}`
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	defer ts.Close()
+	s := &Server{URL: ts.URL, Password: "secret", client: ts.Client()}
+	state, err := s.SessionStatus(context.Background(), "ses_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Busy || state.Outcome != "succeeded" || state.IdleAt != 20 {
+		t.Fatalf("unexpected idle state: %+v", state)
+	}
+	busy = true
+	state, err = s.SessionStatus(context.Background(), "ses_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !state.Busy {
+		t.Fatalf("expected busy state: %+v", state)
+	}
+}
+
+func TestAPICallTimeout(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(2 * time.Second):
+		case <-r.Context().Done():
+		}
+	}))
+	defer ts.Close()
+	s := &Server{URL: ts.URL, Password: "secret", client: ts.Client(), apiTimeout: 50 * time.Millisecond}
+	start := time.Now()
+	if _, err := s.Info(context.Background()); err == nil {
+		t.Fatal("expected timeout error")
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("API call took too long: %s", elapsed)
+	}
+}
+
+func TestGetRetriesTransientStatus(t *testing.T) {
+	attempts := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if attempts < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"version":"1.0"}`))
+	}))
+	defer ts.Close()
+	s := &Server{URL: ts.URL, Password: "secret", client: ts.Client(), apiTimeout: 2 * time.Second}
+	got, err := s.Info(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "1.0" || attempts != 3 {
+		t.Fatalf("info = %q after %d attempts", got, attempts)
 	}
 }
 

@@ -68,6 +68,7 @@ type sessionStartedMsg struct {
 }
 
 type sentMsg struct{ err error }
+type interruptMsg struct{ err error }
 type commandDoneMsg struct {
 	text string
 	err  error
@@ -338,6 +339,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.addError(msg.err.Error())
 		}
 		return m, nil
+	case interruptMsg:
+		if msg.err != nil {
+			if m.streaming && m.status == "interrupting" {
+				m.status = "streaming"
+			}
+			m.addError("interrupt: " + msg.err.Error())
+		}
+		return m, nil
 	case commandDoneMsg:
 		if msg.err != nil {
 			m.addError(msg.err.Error())
@@ -471,10 +480,8 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "esc":
 		if m.streaming && m.session != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_ = m.session.Interrupt(ctx)
-			cancel()
 			m.status = "interrupting"
+			return m, m.interruptCmd()
 		}
 		return m, nil
 	case "ctrl+b":
@@ -938,10 +945,27 @@ func (m *Model) refresh() {
 	if !m.starting {
 		switch m.snap.Status {
 		case "idle", "error", "interrupted", "budget_exceeded":
-			if m.streaming && m.snap.Status != "streaming" {
+			if m.streaming || m.status == "interrupting" {
 				m.streaming = false
+				m.status = m.snap.Status
 			}
 		}
+	}
+}
+
+func (m *Model) interruptCmd() tea.Cmd {
+	sess := m.session
+	if sess == nil {
+		return nil
+	}
+	base := m.opts.Context
+	if base == nil {
+		base = context.Background()
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(base, 3*time.Second)
+		defer cancel()
+		return interruptMsg{err: sess.Interrupt(ctx)}
 	}
 }
 
