@@ -47,8 +47,10 @@ mode.
 5. SSE events are translated into `warden.SessionEvent` values. The UI never
    sees engine event names or API shapes.
 6. A budget watcher polls the session tree, updates the usage snapshot and
-   interrupts at the ceiling. Permission requests are auto-answered while
-   `run.auto_approve` is true.
+   interrupts at the ceiling. Interactive permission requests are auto-allowed
+   only when they match the session allowlist (or shell mode is `always`);
+   otherwise they are queued to the formal TUI Confirm/Deny panel. One-shot
+   `run`/`agents` remain auto-approved.
 7. On exit, the session is interrupted and deleted (unless `--keep-session`),
    the engine server process group is terminated and the scoped config is
    removed.
@@ -188,8 +190,11 @@ Compaction is deterministic so repeated requests keep a stable prefix. Modes are
 - The engine's URL, password, provider ids and error vocabulary are sanitized
   before reaching users.
 - The gateway and the engine server bind loopback only.
-- Interactive mode currently requires `run.auto_approve: true`; interactive
-  permission prompts are a later milestone.
+- Interactive mode defaults to `external_directory: ask` and `shell: ask`.
+  Permission grants are scoped to one operation (`once`) or rejected; typed
+  text never grants access. The active workdir, configured/CLI-supplied paths,
+  warden/engine state directories and skill roots are allowlisted explicitly,
+  and a workdir-guard plugin checks symlink escapes.
 - Interactive sessions are ephemeral by default to limit disk growth; one-shot
   runs keep the existing behavior until GC (0.10.1).
 

@@ -570,3 +570,89 @@ func TestAgentModeQueuedWhileStreaming(t *testing.T) {
 		t.Fatalf("pending mode not queued: pending=%q current=%q", m.pendingAgentMode, m.agentMode)
 	}
 }
+
+func TestPermissionPanelButtonsQueueAndEscDeny(t *testing.T) {
+	m := testModel(t)
+	m.session = &warden.Session{ID: "ses_test"}
+	first := &warden.Interaction{
+		ID: "per_1", SessionID: "ses_sub", Kind: "permission", Title: "Permission required",
+		Action: "external_directory", Resources: []string{"/etc/passwd"},
+	}
+	m.handleEvent(warden.SessionEvent{Kind: warden.EventInteraction, Interaction: first})
+	view := ansi.Strip(m.View())
+	for _, want := range []string{"Permission required", "external_directory", "/etc/passwd", "Confirm", "Deny"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("permission view missing %q: %s", want, view)
+		}
+	}
+	allowY, denyY := -1, -1
+	for y, action := range m.interactionClickRows {
+		switch action {
+		case "permission_allow":
+			allowY = y
+		case "permission_deny":
+			denyY = y
+		}
+	}
+	if allowY < 0 || denyY < 0 {
+		t.Fatalf("permission click actions missing: %v", m.interactionClickRows)
+	}
+	// Typed text and Enter must never grant permission.
+	m.ta.SetValue("allow")
+	if cmd := m.submitInteraction(); cmd != nil || m.interaction == nil {
+		t.Fatal("typed text answered permission panel")
+	}
+	if _, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil || m.interaction == nil {
+		t.Fatal("enter answered permission panel")
+	}
+	second := &warden.Interaction{ID: "per_2", Kind: "permission", Title: "Second"}
+	m.handleEvent(warden.SessionEvent{Kind: warden.EventInteraction, Interaction: second})
+	if len(m.interactionQueue) != 1 || m.interactionQueue[0].ID != "per_2" {
+		t.Fatalf("second permission not queued: %+v", m.interactionQueue)
+	}
+	cmd, ok := m.handleInteractionClick(0, denyY)
+	if !ok || cmd == nil {
+		t.Fatal("deny click did not produce a command")
+	}
+	if m.interaction == nil || m.interaction.ID != "per_2" {
+		t.Fatalf("next queued permission not shown: %+v", m.interaction)
+	}
+	if _, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyEsc}); cmd == nil || m.interaction != nil {
+		t.Fatal("esc did not deny permission")
+	}
+}
+
+func TestWorkdirAndShellCommands(t *testing.T) {
+	m := testModel(t)
+	base := t.TempDir()
+	sub := filepath.Join(base, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m.opts.Warden.Workdir = base
+	if cmd := m.command("/workdir sub"); cmd != nil {
+		t.Fatal("pre-session workdir change should be synchronous")
+	}
+	if got := m.currentWorkdir(); got != sub {
+		t.Fatalf("currentWorkdir = %q, want %q", got, sub)
+	}
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, sub) {
+		t.Fatalf("canonical workdir missing from view: %q", view)
+	}
+	if m.currentShellMode() != "ask" {
+		t.Fatalf("default shell mode = %q, want ask", m.currentShellMode())
+	}
+	m.command("/shell always")
+	if m.currentShellMode() != "always" || m.opts.Warden.ShellMode != "always" {
+		t.Fatalf("shell mode not toggled: %q opts=%q", m.currentShellMode(), m.opts.Warden.ShellMode)
+	}
+	m.command("/shell invalid")
+	if m.currentShellMode() != "always" {
+		t.Fatal("invalid shell mode changed state")
+	}
+	m.command("/shell ask")
+	if m.currentShellMode() != "ask" {
+		t.Fatalf("shell mode not restored: %q", m.currentShellMode())
+	}
+}

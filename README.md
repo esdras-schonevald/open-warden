@@ -94,6 +94,14 @@ the user.
 25. `F2` toggles a native terminal copy/select mode by releasing mouse
     capture, then restores clicks, buttons and wheel scrolling with another
     press.
+26. Interactive sessions automatically fall back on provider failures covered
+    by `fallback.on`, with a fresh message id per retry; provider cooldowns
+    are persisted as `blocked_until` so later turns skip exhausted models
+    proactively.
+27. The TUI shows the canonical active workdir, switches it in-place with
+    `/workdir [path]`, requires formal Confirm/Deny panels for access outside
+    the allowlist, supports `/shell ask|always`, and includes a symlink-escape
+    workdir guard.
 
 ## Project docs
 
@@ -113,9 +121,9 @@ the user.
 Download `Warden-<version>-x86_64.AppImage` from the GitHub release, then:
 
 ```bash
-chmod +x Warden-0.19.1-x86_64.AppImage
+chmod +x Warden-0.20.0-x86_64.AppImage
 mkdir -p ~/.local/bin
-mv Warden-0.19.1-x86_64.AppImage ~/.local/bin/warden
+mv Warden-0.20.0-x86_64.AppImage ~/.local/bin/warden
 
 warden tui -m deepseek-flash --budget 2.00
 warden run -m deepseek-flash "Fix the failing tests"
@@ -137,8 +145,8 @@ and use `bin/warden`); it has no FUSE dependency.
 The GitHub release also carries an RPM (same payload as the tarball):
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.19.1/warden-0.19.1-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.19.1-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.20.0/warden-0.20.0-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.20.0-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 
@@ -158,8 +166,8 @@ The OBS recipe repackages the portable tarball; OBS signs the RPM.
 For a local repository (no OBS account), build the RPM and run the helper:
 
 ```bash
-./packaging/build-rpm.sh 0.19.1 2.5.1
-./packaging/local-repo.sh 0.19.1
+./packaging/build-rpm.sh 0.20.0 2.5.1
+./packaging/local-repo.sh 0.20.0
 sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
 sudo zypper refresh
 sudo zypper install warden
@@ -451,11 +459,22 @@ description: Use when about to edit Go code, before changing files.
 - **Plan and agent modes**: `Shift+Tab` toggles them, and `/plan` or `/agent`
   selects one explicitly. Plan mode uses the engine's planning agent, which
   denies file edits; agent mode allows them.
-- **Interactive tool calls**: the TUI exposes `question` and `confirm` to the
-  agent. `question` asks one question with 2-3 clickable options plus a
-  free-text answer (disabled when the agent passes `--only-options` /
-  `only_options`). `confirm` shows a clickable confirmation button before an
-  implementation starts. Use `/cancel` to dismiss a pending prompt.
+- **Workdir and permissions**: the canonical active workdir is shown in the
+  header, splash and sidebar. `/workdir [path]` switches to another project
+  directory in the same session, preserving the conversation. Access outside
+  the allowlist (including reads and shell commands) opens a formal panel with
+  clickable **Confirm**/`Deny` buttons; confirms grant only the current
+  operation (`once`), never `always`, and typed text cannot unlock access.
+  `/shell ask|always` toggles shell approval for the current session. The
+  active workdir, warden/engine config/state dirs, skill roots,
+  `permissions.allowed_paths` and CLI-supplied paths are allowlisted
+  automatically; a workdir guard catches symlink escapes.
+- **Interactive tool calls**: the TUI exposes `question`, `confirm` and the
+  permission panel to the agent. `question` asks one question with 2-3
+  clickable options plus a free-text answer (disabled when the agent passes
+  `--only-options` / `only_options`). `confirm` shows a clickable confirmation
+  button before an implementation starts. Use `/cancel` to dismiss a pending
+  prompt or deny a permission request.
 - **Slash commands**: typing `/...` and pressing `Enter` clears the input
   immediately and records the command as a distinct styled line in the
   transcript, followed by its output. Commands are unavailable while a turn is
@@ -525,15 +544,17 @@ docker run --rm -v warden-data:/data alpine chown -R "$(id -u):$(id -g)" /data
 Alternatively, run the container as root (omit `--user`). The same applies to a
 bind-mounted `/data` directory.
 
-Interactive mode currently requires `run.auto_approve: true` (the default);
-interactive permission prompts are a later phase. Plan mode is an authorization
-mode, not a sandbox: it denies file-edit tools, while shell commands still run
-with the container user's permissions. The same flags as `run` apply,
-except `--json`, `--quiet`, `--prompt-file`, `--report-file` and `--timeout`.
+Interactive mode defaults to `external_directory: ask` and `shell: ask`;
+one-shot `run`/`agents` remain auto-approved. Permission grants are scoped to
+one operation and typed confirmations never unlock access. Plan mode is an
+authorization mode, not a sandbox: it denies file-edit tools, while shell
+commands still run with the container user's permissions. The same flags as
+`run` apply, except `--json`, `--quiet`, `--prompt-file`, `--report-file`
+and `--timeout`.
 
-Commands inside the interface: `/model <alias>`, `/budget <usd>`, `/cost`,
-`/context`, `/plan`, `/agent`, `/mode`, `/cancel`, `/clear`, `/new`, `/help`,
-`/quit`.
+Commands inside the interface: `/model <alias>`, `/workdir [path]`,
+`/shell [ask|always]`, `/budget <usd>`, `/cost`, `/context`, `/plan`,
+`/agent`, `/mode`, `/cancel`, `/clear`, `/new`, `/help`, `/quit`.
 
 ## Usage examples
 

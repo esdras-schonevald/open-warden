@@ -94,6 +94,9 @@ func nextFree(l config.Limits, w *state.ModelWindow, est int, now time.Time) tim
 			next = t
 		}
 	}
+	if !w.BlockedUntil.IsZero() {
+		push(w.BlockedUntil)
+	}
 	reqs, toks := prune(w, now)
 	if l.RPM > 0 && len(reqs) >= l.RPM {
 		push(reqs[len(reqs)-l.RPM].Add(time.Minute))
@@ -222,6 +225,21 @@ func (l *Limiter) EarliestWait(models []string, estTokens int) time.Duration {
 		return 0
 	}
 	return earliest.Sub(now)
+}
+
+// Block marks a model unavailable until the given instant, for example after
+// a provider-reported rate limit or quota cooldown.
+func (l *Limiter) Block(model string, until time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	model = normalize(model)
+	if !until.After(time.Now()) {
+		return
+	}
+	w := l.window(model)
+	if until.After(w.BlockedUntil) {
+		w.BlockedUntil = until
+	}
 }
 
 // Consume records one admitted request with its estimated token weight and

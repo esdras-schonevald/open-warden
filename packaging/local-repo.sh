@@ -9,7 +9,7 @@
 set -euo pipefail
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-VERSION="${1:-0.19.1}"
+VERSION="${1:-0.20.0}"
 REPO="${2:-$ROOT/dist/repo}"
 ARCH_DIR="$REPO/x86_64"
 RPM="$ROOT/dist/warden-${VERSION}-0.x86_64.rpm"

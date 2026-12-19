@@ -1,13 +1,41 @@
 # Project state
 
-Last updated: 2026-12-18 (0.19.1 interactive tool output schemas).
+Last updated: 2026-12-19 (0.20.0 autonomous fallback and TUI permissions/workdir).
 
 ## Current version
 
-`0.19.1` (tagged `v0.19.1`; the 0.13.0 external-integration evaluation remains a
+`0.20.0` (tagged `v0.20.0`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.20.0 — autonomous fallback, TUI permissions and workdir switching
+
+- Interactive sessions now fall back automatically on provider failures covered
+  by `fallback.on` (`rate_limit`, `quota`, `unavailable`), respecting the
+  fallback chain and retry budget. Each retry uses a fresh message id; the old
+  id was deduplicated by the engine and ended the turn without a response. A
+  late `session.idle` from the failed attempt cannot complete the retried turn.
+- Provider-reported cooldowns (`retryAfterMs`, default 1 minute when absent)
+  are persisted as `blocked_until` in the model windows, and the limiter skips
+  blocked models proactively on later turns. Manual `Ctrl+R` shares the same
+  fresh-id retry path.
+- The TUI displays the canonical active workdir in the header, splash and
+  sidebar. `/workdir [path]` switches the workdir in-place through the engine
+  session move API, preserving the conversation and updating the permission
+  state; relative paths resolve from the current workdir.
+- Interactive permissions are now formal TUI panels with Confirm/Deny buttons
+  (`once` / `reject`, never `always`); typed text and plain Enter cannot grant
+  access, and `Esc` denies. Multiple requests are queued and subagent sessions
+  are answered on the right session. The interactive defaults are
+  `external_directory: ask` and `shell: ask`; `/shell ask|always` toggles
+  shell approval per session. One-shot `run`/`agents` remain auto-approved.
+- The interactive allowlist automatically covers the active workdir, warden
+  config/state directories, engine XDG directories, skill roots,
+  `permissions.allowed_paths`, and paths supplied via execution flags/config
+  (`--config`, `--workdir`, `--skills`, `--allow-dir`/`--allow-path`,
+  `--api-key-file`). A thin workdir-guard plugin resolves symlinks and asks for
+  the same formal confirmation when a real target escapes the allowlist.
 
 ### 0.19.1 — interactive tool output schemas
 
@@ -407,6 +435,10 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.20.0: automatic provider fallback and fresh-id retry tests, persisted
+  limiter cooldown/merge tests, TUI permission panel/queue/shell/workdir tests,
+  allowlist and relative move-workdir tests, and engine permission-state/plugin
+  config tests.
 - 0.19.1: interactive question/confirm output-schema and successful tool-result
   integration assertions.
 - 0.19.0: F2 copy-mode toggle, mouse command types, footer/help hints and
@@ -427,17 +459,18 @@ bump for this decision.
 - 0.14.0: Markdown render/cache tests, skills discovery/validation/injection
   tests, balance parsing/lookup tests, and update version-compare, cache and
   install-detection tests.
-- `go build ./...`, `go vet ./...` and `go test ./...` pass on the 0.18.2 tree.
+- `go build ./...`, `go vet ./...` and `go test ./...` pass on the 0.20.0 tree.
 
 ## Known limitations
 
-- Reactive fallback after a mid-turn failure is manual (`Ctrl+R`), not
-  automatic; proactive fallback before the turn is automatic.
-- Interactive permission prompts are not implemented; `run.auto_approve: true`
-  is required. The engine's permission requests are auto-answered in that mode.
+- The first free-tier limit occurrence still requires the provider response to
+  learn its cooldown; after that the persisted `blocked_until` lets the limiter
+  skip the model proactively until the window reopens.
+- Plugin/form and permission events are engine-local APIs documented as
+  experimental; they are pinned and covered by tests for engine 2.5.1.
 - Plan mode is an authorization mode, not a sandbox: it denies file-edit tools
   through the engine's `plan` agent, but shell commands still run with the
-  container user's permissions and auto-approve remains on.
+  container user's permissions.
 - The TUI uses the engine's local HTTP API, documented by the engine as
   experimental. It is pinned and covered by integration tests for 2.5.1.
 - Input compaction is deterministic and conservative, but it is still lossy at

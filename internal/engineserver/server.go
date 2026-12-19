@@ -462,6 +462,14 @@ func (s *Server) Interrupt(ctx context.Context, sessionID string) error {
 	return s.do(ctx, http.MethodPost, "/api/session/"+sessionID+"/interrupt", nil, nil)
 }
 
+// MoveSession moves a session to another project directory, preserving its
+// transcript and history. The engine applies the new directory to the next
+// turn and to session-scoped path resolution.
+func (s *Server) MoveSession(ctx context.Context, sessionID, directory string) error {
+	body := map[string]any{"directory": directory}
+	return s.do(ctx, http.MethodPost, "/api/session/"+url.PathEscape(sessionID)+"/move", body, nil)
+}
+
 // ReplyPermission answers a pending permission request. decision is one of
 // "once", "always" or "reject".
 func (s *Server) ReplyPermission(ctx context.Context, sessionID, requestID, decision string) error {

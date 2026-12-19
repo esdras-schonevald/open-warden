@@ -42,6 +42,13 @@ type Options struct {
 	// KeepSession keeps the engine session after an interactive session ends.
 	// One-shot runs ignore it.
 	KeepSession bool
+	// AllowedPaths lists extra files or directories supplied by the caller
+	// that interactive sessions may access without asking.
+	AllowedPaths []string
+	// ShellMode controls shell approvals in interactive sessions: "ask"
+	// (default) requires a formal confirmation for every shell command;
+	// "always" approves shell commands automatically.
+	ShellMode string
 }
 
 // Runner executes warden runs.
