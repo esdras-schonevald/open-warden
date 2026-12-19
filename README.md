@@ -99,9 +99,10 @@ the user.
     are persisted as `blocked_until` so later turns skip exhausted models
     proactively.
 27. The TUI shows the canonical active workdir, switches it in-place with
-    `/workdir [path]`, requires formal Confirm/Deny panels for access outside
-    the allowlist, supports `/shell ask|always`, and includes a symlink-escape
-    workdir guard.
+    `/workdir [path]`, and includes a symlink-escape workdir guard. Permissions
+    default to `open` (all tools run without confirmation) with a visible
+    header/sidebar indicator and `Ctrl+G` / `/permissions open|guarded`
+    toggle; `guarded` opts into formal Confirm/Deny panels and the allowlist.
 
 ## Project docs
 
@@ -121,9 +122,9 @@ the user.
 Download `Warden-<version>-x86_64.AppImage` from the GitHub release, then:
 
 ```bash
-chmod +x Warden-0.21.0-x86_64.AppImage
+chmod +x Warden-0.22.0-x86_64.AppImage
 mkdir -p ~/.local/bin
-mv Warden-0.21.0-x86_64.AppImage ~/.local/bin/warden
+mv Warden-0.22.0-x86_64.AppImage ~/.local/bin/warden
 
 warden tui -m deepseek-flash --budget 2.00
 warden run -m deepseek-flash "Fix the failing tests"
@@ -145,8 +146,8 @@ and use `bin/warden`); it has no FUSE dependency.
 The GitHub release also carries an RPM (same payload as the tarball):
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.21.0/warden-0.21.0-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.21.0-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.22.0/warden-0.22.0-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.22.0-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 
@@ -166,8 +167,8 @@ The OBS recipe repackages the portable tarball; OBS signs the RPM.
 For a local repository (no OBS account), build the RPM and run the helper:
 
 ```bash
-./packaging/build-rpm.sh 0.21.0 2.5.1
-./packaging/local-repo.sh 0.21.0
+./packaging/build-rpm.sh 0.22.0 2.5.1
+./packaging/local-repo.sh 0.22.0
 sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
 sudo zypper refresh
 sudo zypper install warden
@@ -461,14 +462,19 @@ description: Use when about to edit Go code, before changing files.
   denies file edits; agent mode allows them.
 - **Workdir and permissions**: the canonical active workdir is shown in the
   header, splash and sidebar. `/workdir [path]` switches to another project
-  directory in the same session, preserving the conversation. Access outside
-  the allowlist (including reads and shell commands) opens a formal panel with
-  clickable **Confirm**/`Deny` buttons; confirms grant only the current
-  operation (`once`), never `always`, and typed text cannot unlock access.
-  `/shell ask|always` toggles shell approval for the current session. The
-  active workdir, warden/engine config/state dirs, skill roots,
-  `permissions.allowed_paths` and CLI-supplied paths are allowlisted
-  automatically; a workdir guard catches symlink escapes.
+  directory in the same session, preserving the conversation. Permissions are
+  a single session mode shown prominently as `PERMS OPEN` or
+  `PERMS GUARDED` in the header (and `perms` in the sidebar):
+  - `open` is the default: shell commands and external paths run without
+    confirmation;
+  - `guarded` asks for shell commands and access outside the allowlist through
+    formal Confirm/Deny panels; confirms grant only the current operation
+    (`once`), typed text cannot unlock access, and the active workdir,
+    warden/engine config/state dirs, skill roots, `permissions.allowed_paths`
+    and CLI-supplied paths are allowlisted automatically (with the symlink
+    guard active).
+  Toggle with `Ctrl+G` or `/permissions [open|guarded]`; the mode can also be
+  configured with `permissions.mode` in `warden.yaml`.
 - **Interactive tool calls**: the TUI exposes `question`, `confirm` and the
   permission panel to the agent. `question` asks one question with 2-3
   clickable options plus a free-text answer (disabled when the agent passes
@@ -545,17 +551,20 @@ docker run --rm -v warden-data:/data alpine chown -R "$(id -u):$(id -g)" /data
 Alternatively, run the container as root (omit `--user`). The same applies to a
 bind-mounted `/data` directory.
 
-Interactive mode defaults to `external_directory: ask` and `shell: ask`;
-one-shot `run`/`agents` remain auto-approved. Permission grants are scoped to
-one operation and typed confirmations never unlock access. Plan mode is an
-authorization mode, not a sandbox: it denies file-edit tools, while shell
-commands still run with the container user's permissions. The same flags as
-`run` apply, except `--json`, `--quiet`, `--prompt-file`, `--report-file`
-and `--timeout`.
+Interactive mode defaults to `permissions.mode: open`, so shell commands and
+external paths run without confirmation; one-shot `run`/`agents` remain
+auto-approved. Use `Ctrl+G` or `/permissions guarded` to opt into formal
+Confirm/Deny approvals for shell commands and non-allowlisted paths. In guarded
+mode permission grants are scoped to one operation and typed confirmations
+never unlock access. Plan mode is an authorization mode, not a sandbox: it
+denies file-edit tools, while shell commands still run with the container
+user's permissions. The same flags as `run` apply, except `--json`,
+`--quiet`, `--prompt-file`, `--report-file` and `--timeout`.
 
 Commands inside the interface: `/model <alias>`, `/workdir [path]`,
-`/shell [ask|always]`, `/budget <usd>`, `/cost`, `/context`, `/plan`,
-`/agent`, `/mode`, `/cancel`, `/clear`, `/new`, `/help`, `/quit`.
+`/permissions [open|guarded]`, `/budget <usd>`, `/cost`, `/context`,
+`/plan`, `/agent`, `/mode`, `/cancel`, `/clear`, `/new`, `/help`, `/quit`.
+`Ctrl+G` toggles `open`/`guarded` at any time.
 
 ## Usage examples
 

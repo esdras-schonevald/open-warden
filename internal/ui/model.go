@@ -157,7 +157,7 @@ type Model struct {
 	interactionQueue     []*warden.Interaction
 	interactionClickRows map[int]string
 	interactionBaseY     int
-	shellMode            string
+	permissionMode       string
 
 	session   *warden.Session
 	starting  bool
@@ -225,19 +225,23 @@ func Run(ctx context.Context, opts Options) error {
 	// are accepted too when the terminal reports them; plain Enter sends.
 	ta.KeyMap.InsertNewline.SetKeys("ctrl+j", "alt+enter", "shift+enter")
 	opts.Warden.AgentMode = "agent"
+	if opts.Warden.PermissionMode == "" && opts.Cfg != nil {
+		opts.Warden.PermissionMode = opts.Cfg.Permissions.Mode
+	}
+	opts.Warden.PermissionMode = warden.NormalizePermissionMode(opts.Warden.PermissionMode)
 
 	m := &Model{
-		opts:         opts,
-		ta:           ta,
-		vp:           viewport.New(0, 0),
-		assistantIdx: -1,
-		reasoningIdx: -1,
-		toolIdx:      map[string]int{},
-		status:       "idle",
-		showSidebar:  true,
-		follow:       true,
-		agentMode:    "agent",
-		shellMode:    "ask",
+		opts:           opts,
+		ta:             ta,
+		vp:             viewport.New(0, 0),
+		assistantIdx:   -1,
+		reasoningIdx:   -1,
+		toolIdx:        map[string]int{},
+		status:         "idle",
+		showSidebar:    true,
+		follow:         true,
+		agentMode:      "agent",
+		permissionMode: opts.Warden.PermissionMode,
 	}
 	m.baseBudget = opts.Warden.Budget
 	if m.baseBudget <= 0 && opts.Cfg != nil {
@@ -551,6 +555,17 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.showSidebar = !m.showSidebar
 		m.resize()
 		return m, nil
+	case "ctrl+g":
+		next := "guarded"
+		if m.currentPermissionMode() == "guarded" {
+			next = "open"
+		}
+		if err := m.setPermissionMode(next); err != nil {
+			m.addError("permissions: " + err.Error())
+			return m, nil
+		}
+		m.addNotice(permissionModeNotice(next))
+		return m, nil
 	case "f2":
 		m.copyMode = !m.copyMode
 		if m.copyMode {
@@ -723,7 +738,7 @@ func (m *Model) submit() tea.Cmd {
 	if m.session == nil {
 		m.starting = true
 		m.status = "starting"
-		m.opts.Warden.ShellMode = m.currentShellMode()
+		m.opts.Warden.PermissionMode = m.currentPermissionMode()
 		return func() tea.Msg {
 			sess, err := m.opts.Runner.StartSession(m.opts.Context, m.opts.Warden)
 			if err != nil {
@@ -754,8 +769,8 @@ func (m *Model) command(line string) tea.Cmd {
 		return tea.Quit
 	case "/help", "/?":
 		m.addNotice(strings.Join([]string{
-			"commands: /model <alias> · /workdir [path] · /shell [ask|always] · /budget <usd> · /balance · /cost · /context · /skills · /details · /cancel · /update · /clear · /new · /quit",
-			"modes: /plan (edits denied) · /agent (edits allowed) · shift+tab toggles",
+			"commands: /model <alias> · /workdir [path] · /permissions [open|guarded] · /budget <usd> · /balance · /cost · /context · /skills · /details · /cancel · /update · /clear · /new · /quit",
+			"modes: /plan (edits denied) · /agent (edits allowed) · shift+tab toggles · ctrl+g toggles permissions",
 			"details: ctrl+o toggles reasoning and tool input/output",
 			"scroll: pgup/pgdown · ctrl+u/ctrl+d half page · shift+up/down line · home/end · mouse wheel",
 			"copy: f2 releases the mouse for native terminal selection; f2 again restores click/wheel",
@@ -853,26 +868,21 @@ func (m *Model) command(line string) tea.Cmd {
 			dir, err := sess.MoveWorkdir(base, arg)
 			return workdirMsg{dir: dir, err: err}
 		}
-	case "/shell":
+	case "/permissions", "/guard":
 		mode := strings.ToLower(strings.TrimSpace(arg))
 		if mode == "" {
-			m.addNotice("shell approvals: " + m.currentShellMode() + " (ask|always)")
+			m.addNotice("permissions: " + m.currentPermissionMode() + " (open|guarded) · ctrl+g toggles")
 			return nil
 		}
-		if mode != "ask" && mode != "always" {
-			m.addError("usage: /shell [ask|always]")
+		if mode != "open" && mode != "guarded" {
+			m.addError("usage: /permissions [open|guarded]")
 			return nil
 		}
-		m.shellMode = mode
-		m.opts.Warden.ShellMode = mode
-		if m.session != nil {
-			m.session.SetShellMode(mode)
+		if err := m.setPermissionMode(mode); err != nil {
+			m.addError("permissions: " + err.Error())
+			return nil
 		}
-		if mode == "always" {
-			m.addNotice("shell approvals: always (approves shell commands in this session)")
-		} else {
-			m.addNotice("shell approvals: ask (each shell command needs confirmation)")
-		}
+		m.addNotice(permissionModeNotice(mode))
 		return nil
 	case "/model":
 		if arg == "" {
@@ -1359,16 +1369,38 @@ func (m *Model) currentWorkdir() string {
 	return raw
 }
 
-func (m *Model) currentShellMode() string {
+func (m *Model) currentPermissionMode() string {
 	if m.session != nil {
-		if mode := m.session.ShellMode(); mode != "" {
+		if mode := m.session.PermissionMode(); mode != "" {
 			return mode
 		}
 	}
-	if strings.EqualFold(strings.TrimSpace(m.shellMode), "always") {
-		return "always"
+	if m.permissionMode != "" {
+		return warden.NormalizePermissionMode(m.permissionMode)
 	}
-	return "ask"
+	if m.opts.Cfg != nil {
+		return warden.NormalizePermissionMode(m.opts.Cfg.Permissions.Mode)
+	}
+	return "open"
+}
+
+func (m *Model) setPermissionMode(mode string) error {
+	mode = warden.NormalizePermissionMode(mode)
+	if m.session != nil {
+		if err := m.session.SetPermissionMode(mode); err != nil {
+			return err
+		}
+	}
+	m.permissionMode = mode
+	m.opts.Warden.PermissionMode = mode
+	return nil
+}
+
+func permissionModeNotice(mode string) string {
+	if mode == "guarded" {
+		return "permissions: guarded — shell and external access require confirmation · ctrl+g to open"
+	}
+	return "permissions: open — all tools run without confirmation · ctrl+g to guard"
 }
 
 func (m *Model) budget() float64 {

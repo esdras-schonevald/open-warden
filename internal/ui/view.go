@@ -193,7 +193,7 @@ func (m *Model) headerView() string {
 	if m.updateInfo.Available {
 		left = fmt.Sprintf(" open warden v%s ↑%s ", m.opts.Version, m.updateInfo.Latest)
 	}
-	parts := []string{model, m.modeLabel(), "economy " + economy}
+	parts := []string{model, m.modeLabel(), "PERMS " + strings.ToUpper(m.currentPermissionMode()), "economy " + economy}
 	if cm := m.opts.Cfg.Economy.CodeMode; cm != "" && cm != "off" {
 		parts = append(parts, "codemode "+cm)
 	}
@@ -333,7 +333,7 @@ func (m *Model) inputStatus() string {
 }
 
 func (m *Model) footerView() string {
-	hints := "pgup/pgdn · ctrl+u/d scroll · shift+up/down · home/end · ctrl+o details · f2 copy · shift+tab mode · /help · ctrl+c quit"
+	hints := "pgup/pgdn · ctrl+u/d scroll · shift+up/down · home/end · ctrl+o details · ctrl+g perms · f2 copy · shift+tab mode · /help · ctrl+c quit"
 	if m.copyMode {
 		hints = "copy mode · drag to select · f2 restore mouse · /help · ctrl+c quit"
 	}
@@ -344,7 +344,7 @@ func (m *Model) footerView() string {
 		hints = "↓ latest: end/click · " + hints
 	}
 	if m.width > 0 && runewidth.StringWidth(hints) > m.width {
-		hints = "pgup/pgdn · ctrl+o details · f2 copy · /help · ctrl+c quit"
+		hints = "pgup/pgdn · ctrl+o details · ctrl+g perms · f2 copy · /help · ctrl+c quit"
 		if m.copyMode {
 			hints = "copy mode · drag to select · f2 mouse · ctrl+c quit"
 		}
@@ -497,7 +497,7 @@ func (m *Model) sidebarView(height int) string {
 	}
 	line("limit   ", m.limitSource())
 	line("workdir ", m.currentWorkdir())
-	line("shell   ", m.currentShellMode())
+	line("perms   ", m.currentPermissionMode())
 	line("elapsed ", formatDuration(m.snap.Elapsed))
 	line("turns   ", fmt.Sprintf("%d", m.snap.Turns))
 	if u := m.snap.Usage; u != nil {

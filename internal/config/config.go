@@ -192,6 +192,9 @@ type Skills struct {
 // session. Paths may be files or directories; relative entries resolve against
 // the active workdir.
 type Permissions struct {
+	// Mode controls interactive approvals: "open" allows all tools without
+	// confirmation; "guarded" asks for shell and non-allowlisted paths.
+	Mode         string   `yaml:"mode"`
 	AllowedPaths []string `yaml:"allowed_paths"`
 }
 
@@ -233,6 +236,9 @@ func (c *Config) Defaults() {
 	}
 	if c.Model == "" && len(c.Fallbacks) > 0 {
 		c.Model = c.Fallbacks[0]
+	}
+	if c.Permissions.Mode == "" {
+		c.Permissions.Mode = "open"
 	}
 	if len(c.Fallback.On) == 0 {
 		c.Fallback.On = []FallbackTrigger{
@@ -329,6 +335,11 @@ func (c *Config) Validate() error {
 	}
 	if c.Economy.MaxOutputTokens != nil && *c.Economy.MaxOutputTokens < 0 {
 		return fmt.Errorf("config: economy.max_output_tokens must not be negative")
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Permissions.Mode)) {
+	case "", "open", "guarded":
+	default:
+		return fmt.Errorf("config: permissions.mode must be open or guarded")
 	}
 	if c.MCP != nil {
 		for name, server := range c.MCP.Servers {

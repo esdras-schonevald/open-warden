@@ -213,7 +213,7 @@ func TestPrepareConfigInteractivePlugin(t *testing.T) {
 }
 
 func TestPrepareConfigInteractivePermissions(t *testing.T) {
-	state := &PermissionState{Workdir: "/tmp/project", Dirs: []string{"/tmp/project"}, Files: []string{"/tmp/project/a.txt"}}
+	state := &PermissionState{Mode: "guarded", Workdir: "/tmp/project", Dirs: []string{"/tmp/project"}, Files: []string{"/tmp/project/a.txt"}}
 	env, cleanup, err := PrepareConfig(ConfigOptions{
 		Interactive:     true,
 		Permissions:     map[string]any{"external_directory": "ask", "shell": "ask"},
@@ -254,7 +254,7 @@ func TestPrepareConfigInteractivePermissions(t *testing.T) {
 	if err := json.Unmarshal(stateRaw, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Workdir != state.Workdir || len(got.Files) != 1 || got.Files[0] != state.Files[0] {
+	if got.Workdir != state.Workdir || got.Mode != state.Mode || len(got.Files) != 1 || got.Files[0] != state.Files[0] {
 		t.Fatalf("permission state = %+v, want %+v", got, state)
 	}
 }
