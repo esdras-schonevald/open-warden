@@ -52,6 +52,7 @@ func TestPruneKeepsRecent(t *testing.T) {
 func TestMergeWindowsDedupesAndPrefersAdjusted(t *testing.T) {
 	t1 := time.Now().Add(-time.Minute)
 	t2 := time.Now()
+	blocked := time.Now().Add(time.Hour)
 	dst := map[string]*ModelWindow{
 		"m": {
 			Requests: []time.Time{t1},
@@ -60,7 +61,8 @@ func TestMergeWindowsDedupesAndPrefersAdjusted(t *testing.T) {
 	}
 	src := map[string]*ModelWindow{
 		"m": {
-			Requests: []time.Time{t1, t2},
+			Requests:     []time.Time{t1, t2},
+			BlockedUntil: blocked,
 			Tokens: []TokenEvent{
 				{At: t1, Tokens: 250, Model: "m", Adjusted: true},
 				{At: t2, Tokens: 500, Model: "m"},
@@ -80,5 +82,8 @@ func TestMergeWindowsDedupesAndPrefersAdjusted(t *testing.T) {
 	}
 	if w.Tokens[1].Tokens != 500 {
 		t.Fatalf("new event lost: %+v", w.Tokens[1])
+	}
+	if !w.BlockedUntil.Equal(blocked) {
+		t.Fatalf("blocked_until lost: %+v", w.BlockedUntil)
 	}
 }

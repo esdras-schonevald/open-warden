@@ -183,7 +183,7 @@ func TestPrepareConfigInteractivePlugin(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Plugins) != 1 {
+	if len(doc.Plugins) != 2 {
 		t.Fatalf("plugin path missing: %s", raw)
 	}
 	pluginFile := filepath.Join(doc.Plugins[0], "index.js")
@@ -196,9 +196,66 @@ func TestPrepareConfigInteractivePlugin(t *testing.T) {
 			t.Fatalf("plugin missing %q", want)
 		}
 	}
+	guardFile := filepath.Join(doc.Plugins[1], "index.js")
+	guardJS, err := os.ReadFile(guardFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(guardJS), "warden.workdir-guard") {
+		t.Fatalf("workdir guard body missing: %s", guardJS)
+	}
 	cleanup()
-	if _, err := os.Stat(doc.Plugins[0]); !os.IsNotExist(err) {
-		t.Fatalf("cleanup did not remove plugin dir: %v", err)
+	for _, dir := range doc.Plugins {
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatalf("cleanup did not remove plugin dir: %v", err)
+		}
+	}
+}
+
+func TestPrepareConfigInteractivePermissions(t *testing.T) {
+	state := &PermissionState{Workdir: "/tmp/project", Dirs: []string{"/tmp/project"}, Files: []string{"/tmp/project/a.txt"}}
+	env, cleanup, err := PrepareConfig(ConfigOptions{
+		Interactive:     true,
+		Permissions:     map[string]any{"external_directory": "ask", "shell": "ask"},
+		PermissionState: state,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	values := map[string]string{}
+	for _, kv := range env {
+		if i := strings.Index(kv, "="); i > 0 {
+			values[kv[:i]] = kv[i+1:]
+		}
+	}
+	raw, err := os.ReadFile(values["OPENCODE_CONFIG"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Permission map[string]string `json:"permission"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Permission["external_directory"] != "ask" || doc.Permission["shell"] != "ask" {
+		t.Fatalf("permission config missing: %s", raw)
+	}
+	statePath := values["WARDEN_PERMISSION_STATE"]
+	if statePath == "" {
+		t.Fatalf("permission state env missing: %v", env)
+	}
+	stateRaw, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got PermissionState
+	if err := json.Unmarshal(stateRaw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Workdir != state.Workdir || len(got.Files) != 1 || got.Files[0] != state.Files[0] {
+		t.Fatalf("permission state = %+v, want %+v", got, state)
 	}
 }
 
@@ -402,7 +459,7 @@ func TestPrepareConfigToolGuard(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Plugins) != 2 {
+	if len(doc.Plugins) != 3 {
 		t.Fatalf("plugins = %v", doc.Plugins)
 	}
 	for _, dir := range doc.Plugins {
@@ -410,7 +467,7 @@ func TestPrepareConfigToolGuard(t *testing.T) {
 			t.Fatalf("plugin file missing in %s: %v", dir, err)
 		}
 	}
-	guard, _ := os.ReadFile(filepath.Join(doc.Plugins[1], "index.js"))
+	guard, _ := os.ReadFile(filepath.Join(doc.Plugins[2], "index.js"))
 	if !strings.Contains(string(guard), "warden.tool-guard") {
 		t.Fatalf("tool guard body missing: %s", guard)
 	}

@@ -62,6 +62,13 @@ prompt:
 #   paths:
 #     - ./team-skills
 
+# Extra paths the interactive TUI may access without a formal confirmation.
+# The active workdir, warden config/state dirs, engine XDG dirs, skill roots,
+# and paths supplied on the command line are already allowed automatically.
+# permissions:
+#   allowed_paths:
+#     - /some/shared/reference
+
 # Subagent model policy. The delegation policy itself is fixed by the
 # application and is not configurable.
 subagents:

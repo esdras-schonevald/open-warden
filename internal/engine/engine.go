@@ -164,7 +164,7 @@ const (
 	ErrNone        ErrClass = ""
 )
 
-var rateMarkers = []string{"429", "rate limit", "rate_limit", "ratelimit", "too many requests", "rate-limited"}
+var rateMarkers = []string{"429", "rate limit", "rate_limit", "ratelimit", "too many requests", "rate-limited", "usage limit", "free-limit"}
 var quotaMarkers = []string{"insufficient", "insufficient_balance", "balance", "credit", "quota", "billing", "payment", "402"}
 
 // Classify maps raw stderr/exit code to a sanitized error class.
@@ -254,6 +254,16 @@ type ModelDef struct {
 	Output []string
 }
 
+// PermissionState is the warden-owned allowlist shared with the browser-side
+// workdir guard plugin. It mirrors the exact paths that the interactive policy
+// treats as already permitted, so the plugin can detect symlink escapes that
+// the engine's lexical external_directory check cannot see.
+type PermissionState struct {
+	Workdir string   `json:"workdir"`
+	Dirs    []string `json:"dirs"`
+	Files   []string `json:"files"`
+}
+
 // ConfigOptions describes the scoped engine configuration generated per run.
 type ConfigOptions struct {
 	Subagents SubagentPolicy
@@ -278,6 +288,12 @@ type ConfigOptions struct {
 	// engine tool execution (timeout) and retries safe read-only tools.
 	ToolTimeout time.Duration
 	ToolRetries int
+	// Permissions carries engine-native permission rules (for example
+	// external_directory: ask). Applied only by interactive sessions.
+	Permissions map[string]any
+	// PermissionState is the initial allowlist written for the workdir guard
+	// plugin. Required for interactive sessions to guard symlink escapes.
+	PermissionState *PermissionState
 }
 
 //go:embed interactive_plugin.js
@@ -285,6 +301,9 @@ var interactivePluginJS string
 
 //go:embed tool_guard_plugin.js
 var toolGuardPluginJS string
+
+//go:embed workdir_guard_plugin.js
+var workdirGuardPluginJS string
 
 // PrepareConfig writes a scoped engine config (subagent policy and provider
 // gateway overrides) and returns env vars plus a cleanup function.
@@ -423,6 +442,9 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 	if len(opts.Skills) > 0 {
 		cfg["skills"] = map[string]any{"paths": opts.Skills}
 	}
+	if len(opts.Permissions) > 0 {
+		cfg["permission"] = opts.Permissions
+	}
 
 	useToolGuard := opts.ToolTimeout > 0 || opts.ToolRetries > 0
 	if len(cfg) == 0 && !opts.Interactive && !useToolGuard {
@@ -451,6 +473,12 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 			return nil, noop, err
 		}
 		pluginDirs = append(pluginDirs, pluginDir)
+		guardDir, err := writePlugin("workdirguard", workdirGuardPluginJS)
+		if err != nil {
+			cleanup()
+			return nil, noop, err
+		}
+		pluginDirs = append(pluginDirs, guardDir)
 	}
 	if useToolGuard {
 		pluginDir, err := writePlugin("toolguard", toolGuardPluginJS)
@@ -479,6 +507,19 @@ func PrepareConfig(opts ConfigOptions) ([]string, func(), error) {
 	}
 	if opts.ToolRetries > 0 {
 		env = append(env, fmt.Sprintf("WARDEN_TOOL_RETRIES=%d", opts.ToolRetries))
+	}
+	if opts.Interactive && opts.PermissionState != nil {
+		statePath := filepath.Join(dir, "permission-state.json")
+		raw, err := json.Marshal(opts.PermissionState)
+		if err != nil {
+			cleanup()
+			return nil, noop, err
+		}
+		if err := os.WriteFile(statePath, raw, 0o600); err != nil {
+			cleanup()
+			return nil, noop, err
+		}
+		env = append(env, "WARDEN_PERMISSION_STATE="+statePath)
 	}
 	return env, cleanup, nil
 }

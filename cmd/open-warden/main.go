@@ -36,7 +36,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
-var version = "0.19.1"
+var version = "0.20.0"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -135,6 +135,9 @@ Common flags for run/agents/tui:
       --subagents-model <m>  model alias used by subagents
       --subagents-fallback <m>  subagent fallback model alias
       --report-file <file>   write the run report as JSON to a file
+      --skills <dir>         extra skill root directory (repeatable)
+      --allow-dir <path>     auto-allowed file or directory for the TUI (repeatable)
+      --allow-path <path>    alias for --allow-dir (repeatable)
       --json                 machine-readable output (includes full report)
   -q, --quiet                do not stream assistant text
 
@@ -179,6 +182,17 @@ type runFlags struct {
 	imageModel    string
 	codeMode      string
 	noCodeMode    bool
+	skills        stringList
+	allowPaths    stringList
+}
+
+type stringList []string
+
+func (s *stringList) String() string { return strings.Join(*s, ",") }
+
+func (s *stringList) Set(value string) error {
+	*s = append(*s, value)
+	return nil
 }
 
 func parseRunFlags(fs *flag.FlagSet) *runFlags {
@@ -211,6 +225,9 @@ func parseRunFlags(fs *flag.FlagSet) *runFlags {
 	fs.StringVar(&rf.imageModel, "image-model", "", "image generation model alias (e.g. z-image-turbo)")
 	fs.StringVar(&rf.codeMode, "codemode", "", "Code Mode: off|full|repl")
 	fs.BoolVar(&rf.noCodeMode, "no-codemode", false, "disable Code Mode (tui default is full)")
+	fs.Var(&rf.skills, "skills", "extra skill root directory (repeatable)")
+	fs.Var(&rf.allowPaths, "allow-dir", "auto-allowed file or directory (repeatable)")
+	fs.Var(&rf.allowPaths, "allow-path", "auto-allowed file or directory (repeatable)")
 	return rf
 }
 
@@ -471,7 +488,30 @@ func applyOverrides(cfg *config.Config, rf *runFlags) error {
 	if rf.contextWindow > 0 {
 		cfg.ContextWindow = rf.contextWindow
 	}
+	for _, raw := range rf.skills {
+		if path := absFlagPath(raw); path != "" {
+			cfg.Skills.Paths = append(cfg.Skills.Paths, path)
+		}
+	}
+	for _, raw := range rf.allowPaths {
+		if path := absFlagPath(raw); path != "" {
+			cfg.Permissions.AllowedPaths = append(cfg.Permissions.AllowedPaths, path)
+		}
+	}
 	return nil
+}
+
+// absFlagPath expands ~ and environment variables and makes a CLI path
+// absolute relative to the process cwd.
+func absFlagPath(raw string) string {
+	raw = warden.ExpandPath(raw)
+	if raw == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(raw); err == nil {
+		return filepath.Clean(abs)
+	}
+	return filepath.Clean(raw)
 }
 
 func isInteractive() bool {
@@ -573,6 +613,14 @@ func cmdTUI(args []string) int {
 	if err := applyOverrides(cfg, rf); err != nil {
 		return fail(err)
 	}
+	addAllowed := func(raw string) {
+		if path := absFlagPath(raw); path != "" {
+			cfg.Permissions.AllowedPaths = append(cfg.Permissions.AllowedPaths, path)
+		}
+	}
+	addAllowed(resolveConfigPath(rf.config))
+	addAllowed(rf.workdir)
+	addAllowed(rf.apiKeyFile)
 	if err := applyImageModel(cfg, rf.imageModel); err != nil {
 		return fail(err)
 	}
@@ -767,8 +815,8 @@ func readPrompt(args []string, file string) (string, error) {
 	return "", nil
 }
 
-// loadConfig finds and loads configuration; CLI overrides win.
-func loadConfig(path, model string, budget float64) (*config.Config, error) {
+// resolveConfigPath finds the configuration file used by loadConfig.
+func resolveConfigPath(path string) string {
 	if path == "" {
 		path = os.Getenv("WARDEN_CONFIG")
 	}
@@ -784,9 +832,15 @@ func loadConfig(path, model string, budget float64) (*config.Config, error) {
 		if _, statErr := os.Stat(path); os.IsNotExist(statErr) && path == os.Getenv("WARDEN_CONFIG") {
 			// The image sets WARDEN_CONFIG by default; a missing mount should
 			// fall back to defaults instead of blocking ad-hoc runs.
-			path = ""
+			return ""
 		}
 	}
+	return path
+}
+
+// loadConfig finds and loads configuration; CLI overrides win.
+func loadConfig(path, model string, budget float64) (*config.Config, error) {
+	path = resolveConfigPath(path)
 	var cfg *config.Config
 	if path != "" {
 		var err error

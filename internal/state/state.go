@@ -22,8 +22,9 @@ type TokenEvent struct {
 
 // ModelWindow holds the sliding-window counters for one model.
 type ModelWindow struct {
-	Requests []time.Time  `json:"requests"`
-	Tokens   []TokenEvent `json:"tokens"`
+	Requests     []time.Time  `json:"requests"`
+	Tokens       []TokenEvent `json:"tokens"`
+	BlockedUntil time.Time    `json:"blocked_until,omitempty"`
 }
 
 // File is the persisted state document.
@@ -131,6 +132,9 @@ func MergeWindows(dst, src map[string]*ModelWindow) {
 		if dw == nil {
 			dw = &ModelWindow{}
 			dst[model] = dw
+		}
+		if sw.BlockedUntil.After(dw.BlockedUntil) {
+			dw.BlockedUntil = sw.BlockedUntil
 		}
 		seenReq := make(map[int64]bool, len(dw.Requests))
 		for _, t := range dw.Requests {

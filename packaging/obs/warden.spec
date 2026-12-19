@@ -1,4 +1,4 @@
-%{!?warden_version: %global warden_version 0.19.1}
+%{!?warden_version: %global warden_version 0.20.0}
 Name:           warden
 Version:        %{warden_version}
 Release:        0

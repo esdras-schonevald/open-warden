@@ -65,6 +65,7 @@ release only while the mistake is still fresh, and record the correction in
 | 0.18.2 | Fresh `/update` check, pinned 2.5.1 engine contract CI and keep-only-latest local packaging | 2.5.1 | $0.20 | done |
 | 0.19.0 | TUI F2 copy mode toggle: release/restore mouse capture for native terminal selection with hints | 2.5.1 | $0.20 | done |
 | 0.19.1 | Fix interactive question/confirm tool result output schemas and add success assertions | 2.5.1 | $0.10 | done |
+| 0.20.0 | Automatic reactive fallback + provider cooldown; TUI workdir switching, formal permission panel, shell toggle and allowlist/symlink guard | 2.5.1 | $1.00 | done |
 | next | Distribution B2: publish the OBS `home:` repo so `zypper install warden` works by name (requires OBS account) | 2.5.1 | $0.50 | next |
 
 Version numbers in the first column are historical except `next`, which

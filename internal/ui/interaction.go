@@ -14,6 +14,7 @@ import (
 var (
 	styleOption  = lipgloss.NewStyle().Background(lipgloss.Color("238")).Foreground(lipgloss.Color("255")).Bold(true)
 	styleConfirm = lipgloss.NewStyle().Background(lipgloss.Color("34")).Foreground(lipgloss.Color("255")).Bold(true).Padding(0, 2)
+	styleDeny    = lipgloss.NewStyle().Background(lipgloss.Color("160")).Foreground(lipgloss.Color("255")).Bold(true).Padding(0, 2)
 )
 
 func (m *Model) clearInteraction() {
@@ -26,6 +27,28 @@ func (m *Model) clearInteraction() {
 	m.ta.SetHeight(inputMin)
 	m.ta.Focus()
 	m.resize()
+}
+
+func (m *Model) showNextInteraction() {
+	if m.interaction != nil || len(m.interactionQueue) == 0 {
+		return
+	}
+	next := m.interactionQueue[0]
+	m.interactionQueue = m.interactionQueue[1:]
+	m.showInteraction(next)
+}
+
+func (m *Model) removeQueuedInteraction(id string) {
+	if id == "" {
+		return
+	}
+	out := m.interactionQueue[:0]
+	for _, inter := range m.interactionQueue {
+		if inter != nil && inter.ID != id {
+			out = append(out, inter)
+		}
+	}
+	m.interactionQueue = out
 }
 
 func (m *Model) showInteraction(inter *warden.Interaction) {
@@ -70,6 +93,27 @@ func (m *Model) interactionPanelLines() ([]string, []string) {
 	add := func(line, action string) {
 		lines = append(lines, line)
 		actions = append(actions, action)
+	}
+	if inter.Kind == "permission" {
+		title := strings.TrimSpace(inter.Title)
+		if title == "" {
+			title = "Permission required"
+		}
+		add(styleAccent.Render("⚠ "+title), "")
+		if strings.TrimSpace(inter.Action) != "" {
+			add("  action: "+truncateOneLine(inter.Action, max(1, width-14)), "")
+		}
+		resources := inter.Resources
+		if len(resources) == 0 {
+			resources = inter.Save
+		}
+		for _, resource := range resources {
+			add("  "+styleDim.Render("path: ")+truncateOneLine(resource, max(1, width-12)), "")
+		}
+		add("", "")
+		add("  "+styleConfirm.Render("✓ Confirm"), "permission_allow")
+		add("  "+styleDeny.Render("✗ Deny"), "permission_deny")
+		return lines, actions
 	}
 	if inter.Kind == "confirm" {
 		title := strings.TrimSpace(inter.Title)
@@ -139,6 +183,10 @@ func (m *Model) handleInteractionClick(x, y int) (tea.Cmd, bool) {
 		return nil, false
 	}
 	switch {
+	case action == "permission_allow":
+		return m.answerPermission(true), true
+	case action == "permission_deny":
+		return m.answerPermission(false), true
 	case action == "confirm":
 		return m.confirmInteraction(), true
 	case strings.HasPrefix(action, "option:"):
@@ -176,6 +224,9 @@ func (m *Model) submitInteraction() tea.Cmd {
 	if m.interaction == nil {
 		return nil
 	}
+	if m.interaction.Kind == "permission" {
+		return nil
+	}
 	if m.interaction.Kind == "confirm" {
 		return m.confirmInteraction()
 	}
@@ -200,14 +251,42 @@ func (m *Model) sendInteractionAnswer(key, value string) tea.Cmd {
 	sess := m.session
 	ctx := m.opts.Context
 	m.clearInteraction()
+	m.showNextInteraction()
 	if sess == nil {
 		m.addError("interaction answered without an active session")
 		return nil
 	}
 	return func() tea.Msg {
-		err := sess.ReplyInteraction(ctx, inter.ID, map[string]any{key: value})
+		err := sess.ReplyInteractionFor(ctx, inter.SessionID, inter.ID, map[string]any{key: value})
 		if err != nil {
 			return commandDoneMsg{err: fmt.Errorf("send answer: %w", err)}
+		}
+		return commandDoneMsg{}
+	}
+}
+
+func (m *Model) answerPermission(allow bool) tea.Cmd {
+	if m.interaction == nil || m.interaction.Kind != "permission" {
+		return nil
+	}
+	inter := m.interaction
+	sess := m.session
+	ctx := m.opts.Context
+	m.clearInteraction()
+	m.showNextInteraction()
+	if sess == nil {
+		m.addError("permission answered without an active session")
+		return nil
+	}
+	return func() tea.Msg {
+		var err error
+		if inter.EnginePermission {
+			err = sess.ReplyPermissionRequest(ctx, inter.SessionID, inter.ID, allow)
+		} else {
+			err = sess.ReplyPermissionForm(ctx, inter.SessionID, inter.ID, allow)
+		}
+		if err != nil {
+			return commandDoneMsg{err: fmt.Errorf("send permission: %w", err)}
 		}
 		return commandDoneMsg{}
 	}
@@ -218,15 +297,19 @@ func (m *Model) cancelInteraction() tea.Cmd {
 		m.addNotice("no pending question")
 		return nil
 	}
+	if m.interaction.Kind == "permission" {
+		return m.answerPermission(false)
+	}
 	inter := m.interaction
 	sess := m.session
 	ctx := m.opts.Context
 	m.clearInteraction()
+	m.showNextInteraction()
 	if sess == nil {
 		return nil
 	}
 	return func() tea.Msg {
-		err := sess.CancelInteraction(ctx, inter.ID, "cancelled by user")
+		err := sess.CancelInteractionFor(ctx, inter.SessionID, inter.ID, "cancelled by user")
 		if err != nil {
 			return commandDoneMsg{err: fmt.Errorf("cancel interaction: %w", err)}
 		}

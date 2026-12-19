@@ -79,3 +79,14 @@ func TestVariantNormalization(t *testing.T) {
 		t.Fatal("variants must share the same window")
 	}
 }
+
+func TestBlockedUntilSkipsModelProactively(t *testing.T) {
+	l := New(resolver(config.Limits{}), nil)
+	l.Block("free", time.Now().Add(time.Minute))
+	if a := l.Admit("free", 100); a.Allowed || a.WaitFor <= 0 {
+		t.Fatalf("blocked model should be rejected proactively: %+v", a)
+	}
+	if a := l.Admit("paid", 100); !a.Allowed {
+		t.Fatalf("unrelated model should stay allowed: %+v", a)
+	}
+}

@@ -188,6 +188,13 @@ type Skills struct {
 	Paths []string `yaml:"paths"`
 }
 
+// Permissions carries explicit allowlist exceptions for the interactive
+// session. Paths may be files or directories; relative entries resolve against
+// the active workdir.
+type Permissions struct {
+	AllowedPaths []string `yaml:"allowed_paths"`
+}
+
 // Config is the top-level warden configuration.
 type Config struct {
 	EngineBin     string         `yaml:"engine_bin"`
@@ -204,10 +211,11 @@ type Config struct {
 	StateFile     string         `yaml:"state_file"`
 	// ImageModel enables the engine's native image-generation tool and selects
 	// the public image-model alias (default: z-image-turbo).
-	ImageModel  string `yaml:"image_model"`
-	MCP         *MCP   `yaml:"mcp"`
-	Skills      Skills `yaml:"skills"`
-	Instruction string `yaml:"-"`
+	ImageModel  string      `yaml:"image_model"`
+	MCP         *MCP        `yaml:"mcp"`
+	Skills      Skills      `yaml:"skills"`
+	Permissions Permissions `yaml:"permissions"`
+	Instruction string      `yaml:"-"`
 }
 
 // FallbackPolicy lists triggers handled by the fallback chain.

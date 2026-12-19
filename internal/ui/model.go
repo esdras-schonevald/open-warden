@@ -75,6 +75,10 @@ type sentMsg struct {
 	err    error
 	queued []queuedPrompt
 }
+type workdirMsg struct {
+	dir string
+	err error
+}
 type interruptMsg struct{ err error }
 type commandDoneMsg struct {
 	text string
@@ -150,7 +154,9 @@ type Model struct {
 	pendingAgentMode string
 
 	interaction          *warden.Interaction
+	interactionQueue     []*warden.Interaction
 	interactionClickRows map[int]string
+	shellMode            string
 
 	session   *warden.Session
 	starting  bool
@@ -196,9 +202,6 @@ func Run(ctx context.Context, opts Options) error {
 	if opts.Cfg == nil || opts.Runner == nil {
 		return errors.New("interactive mode: missing runtime")
 	}
-	if !opts.Cfg.Run.Auto() {
-		return errors.New("interactive mode currently requires run.auto_approve: true (interactive permissions are a later phase)")
-	}
 	if opts.Runner.GatewayURL == "" {
 		return errors.New("interactive mode: gateway is not configured")
 	}
@@ -233,6 +236,7 @@ func Run(ctx context.Context, opts Options) error {
 		showSidebar:  true,
 		follow:       true,
 		agentMode:    "agent",
+		shellMode:    "ask",
 	}
 	m.baseBudget = opts.Warden.Budget
 	if m.baseBudget <= 0 && opts.Cfg != nil {
@@ -380,6 +384,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.addNotice(msg.text)
 		}
 		return m, nil
+	case workdirMsg:
+		if msg.err != nil {
+			m.addError("workdir: " + msg.err.Error())
+			return m, nil
+		}
+		m.opts.Warden.Workdir = msg.dir
+		m.snap.Workdir = msg.dir
+		m.addNotice("workdir set to " + msg.dir)
+		return m, nil
 	case eventMsg:
 		if m.session == nil {
 			m.dbg("event with nil session: %s", msg.ev.Kind)
@@ -494,6 +507,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.interaction != nil && m.interaction.Kind == "permission" && msg.String() == "esc" {
+		return m, m.answerPermission(false)
+	}
 	if m.interaction != nil && m.interaction.Kind == "question" && !m.interaction.AllowText {
 		key := msg.String()
 		if key != "esc" && key != "ctrl+c" && key != "enter" && key != "f2" {
@@ -697,6 +713,7 @@ func (m *Model) submit() tea.Cmd {
 	if m.session == nil {
 		m.starting = true
 		m.status = "starting"
+		m.opts.Warden.ShellMode = m.currentShellMode()
 		return func() tea.Msg {
 			sess, err := m.opts.Runner.StartSession(m.opts.Context, m.opts.Warden)
 			if err != nil {
@@ -727,7 +744,7 @@ func (m *Model) command(line string) tea.Cmd {
 		return tea.Quit
 	case "/help", "/?":
 		m.addNotice(strings.Join([]string{
-			"commands: /model <alias> · /budget <usd> · /balance · /cost · /context · /skills · /details · /cancel · /update · /clear · /new · /quit",
+			"commands: /model <alias> · /workdir [path] · /shell [ask|always] · /budget <usd> · /balance · /cost · /context · /skills · /details · /cancel · /update · /clear · /new · /quit",
 			"modes: /plan (edits denied) · /agent (edits allowed) · shift+tab toggles",
 			"details: ctrl+o toggles reasoning and tool input/output",
 			"scroll: pgup/pgdown · ctrl+u/ctrl+d half page · shift+up/down line · home/end · mouse wheel",
@@ -797,6 +814,56 @@ func (m *Model) command(line string) tea.Cmd {
 	case "/cost", "/report":
 		m.addNotice(m.costSummary())
 		return nil
+	case "/workdir":
+		if arg == "" {
+			m.addNotice("workdir: " + m.currentWorkdir())
+			return nil
+		}
+		if m.streaming || m.starting {
+			m.addNotice("wait for the current turn to finish before switching workdir")
+			return nil
+		}
+		if m.session == nil {
+			canonical, err := warden.NormalizeWorkdir(warden.ResolvePath(arg, m.currentWorkdir()), m.currentWorkdir())
+			if err != nil {
+				m.addError("workdir: " + err.Error())
+				return nil
+			}
+			m.opts.Warden.Workdir = canonical
+			m.snap.Workdir = canonical
+			m.addNotice("workdir set to " + canonical)
+			return nil
+		}
+		sess := m.session
+		base := m.opts.Context
+		if base == nil {
+			base = context.Background()
+		}
+		return func() tea.Msg {
+			dir, err := sess.MoveWorkdir(base, arg)
+			return workdirMsg{dir: dir, err: err}
+		}
+	case "/shell":
+		mode := strings.ToLower(strings.TrimSpace(arg))
+		if mode == "" {
+			m.addNotice("shell approvals: " + m.currentShellMode() + " (ask|always)")
+			return nil
+		}
+		if mode != "ask" && mode != "always" {
+			m.addError("usage: /shell [ask|always]")
+			return nil
+		}
+		m.shellMode = mode
+		m.opts.Warden.ShellMode = mode
+		if m.session != nil {
+			m.session.SetShellMode(mode)
+		}
+		if mode == "always" {
+			m.addNotice("shell approvals: always (approves shell commands in this session)")
+		} else {
+			m.addNotice("shell approvals: ask (each shell command needs confirmation)")
+		}
+		return nil
 	case "/model":
 		if arg == "" {
 			m.addNotice("current model: " + m.currentModel())
@@ -851,6 +918,7 @@ func (m *Model) command(line string) tea.Cmd {
 		old := m.session
 		m.session = nil
 		m.pendingAgentMode = ""
+		m.interactionQueue = nil
 		m.clearInteraction()
 		m.messages = nil
 		m.assistantIdx, m.reasoningIdx = -1, -1
@@ -977,18 +1045,21 @@ func (m *Model) handleEvent(ev warden.SessionEvent) {
 		m.streaming = false
 		m.status = "idle"
 		m.canRetry = false
+		m.interactionQueue = nil
 		m.clearInteraction()
 		m.finishTurn("ok")
 	case warden.EventExecutionFailed:
 		m.streaming = false
 		m.status = "error"
 		m.canRetry = true
+		m.interactionQueue = nil
 		m.clearInteraction()
 		m.addError(ev.Err)
 		m.finishTurn("error")
 	case warden.EventInterrupted:
 		m.streaming = false
 		m.status = "interrupted"
+		m.interactionQueue = nil
 		m.clearInteraction()
 		m.addNotice("turn interrupted")
 		m.finishTurn("interrupted")
@@ -996,14 +1067,23 @@ func (m *Model) handleEvent(ev warden.SessionEvent) {
 		m.streaming = false
 		m.status = "budget_exceeded"
 		m.canRetry = false
+		m.interactionQueue = nil
 		m.clearInteraction()
 		m.addError(ev.Text)
 		m.finishTurn("budget")
 	case warden.EventInteraction:
-		m.showInteraction(ev.Interaction)
+		if ev.Interaction != nil {
+			if m.interaction == nil {
+				m.showInteraction(ev.Interaction)
+			} else {
+				m.interactionQueue = append(m.interactionQueue, ev.Interaction)
+			}
+		}
 	case warden.EventInteractionResolved:
+		m.removeQueuedInteraction(ev.FormID)
 		if m.interaction != nil && (ev.FormID == "" || m.interaction.ID == ev.FormID) {
 			m.clearInteraction()
+			m.showNextInteraction()
 		}
 	case warden.EventNotice:
 		m.addNotice(ev.Text)
@@ -1245,6 +1325,40 @@ func (m *Model) currentModel() string {
 		return m.opts.Warden.Model
 	}
 	return m.opts.Cfg.Model
+}
+
+func (m *Model) currentWorkdir() string {
+	if dir := strings.TrimSpace(m.snap.Workdir); dir != "" {
+		return dir
+	}
+	if m.session != nil {
+		if dir := strings.TrimSpace(m.session.Workdir()); dir != "" {
+			return dir
+		}
+	}
+	raw := strings.TrimSpace(m.opts.Warden.Workdir)
+	if raw == "" {
+		raw = "."
+	}
+	if canonical, err := warden.NormalizeWorkdir(raw, "."); err == nil {
+		return canonical
+	}
+	if resolved := warden.ResolvePath(raw, "."); resolved != "" {
+		return resolved
+	}
+	return raw
+}
+
+func (m *Model) currentShellMode() string {
+	if m.session != nil {
+		if mode := m.session.ShellMode(); mode != "" {
+			return mode
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(m.shellMode), "always") {
+		return "always"
+	}
+	return "ask"
 }
 
 func (m *Model) budget() float64 {

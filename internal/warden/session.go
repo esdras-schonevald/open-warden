@@ -65,16 +65,24 @@ type QuestionOption struct {
 	Description string
 }
 
-// Interaction is a pending prompt from an interactive tool call: either a
-// "question" with 2-3 options (plus an optional free-text answer) or a
-// "confirm" request rendered as a confirm button.
+// Interaction is a pending prompt from an interactive tool call: a
+// "question" with 2-3 options (plus an optional free-text answer), a
+// "confirm" request rendered as a confirm button, or a "permission" request
+// for external access rendered with formal Confirm/Deny buttons.
 type Interaction struct {
 	ID        string
+	SessionID string
 	Kind      string
 	Title     string
 	Message   string
 	Options   []QuestionOption
 	AllowText bool
+
+	// Permission-only fields.
+	Action           string
+	Resources        []string
+	Save             []string
+	EnginePermission bool
 }
 
 // SessionEvent is a UI-facing event from an interactive session. Engine
@@ -115,6 +123,7 @@ type Snapshot struct {
 	Usage     *usage.Report
 	Images    int
 	ImageCost float64
+	Workdir   string
 	Windows   []ModelWindow
 	Fallbacks []report.FallbackEvent
 	RateWaits int
@@ -140,27 +149,34 @@ type Session struct {
 	events   chan SessionEvent
 	evCancel context.CancelFunc
 
-	mu          sync.Mutex
-	model       string
-	agent       string
-	status      string
-	turns       int
-	budget      float64
-	spent       float64
-	imageBase   float64
-	imageCount  int
-	usage       *usage.Report
-	fallbacks   []report.FallbackEvent
-	rateWaits   int
-	lastPrompt  string
-	lastInput   string
-	lastMsgID   string
-	attempt     int
-	turnStarted int64
-	lastEvent   time.Time
-	streamRetry time.Duration
-	closed      bool
-	wg          sync.WaitGroup
+	mu            sync.Mutex
+	model         string
+	agent         string
+	status        string
+	workdir       string
+	shellMode     string
+	allowlist     Allowlist
+	statePath     string
+	toolInputs    map[string]string
+	turns         int
+	budget        float64
+	spent         float64
+	imageBase     float64
+	imageCount    int
+	usage         *usage.Report
+	fallbacks     []report.FallbackEvent
+	rateWaits     int
+	lastPrompt    string
+	lastInput     string
+	lastMsgID     string
+	lastFailure   engine.ErrClass
+	attempt       int
+	awaitingStart bool
+	turnStarted   int64
+	lastEvent     time.Time
+	streamRetry   time.Duration
+	closed        bool
+	wg            sync.WaitGroup
 }
 
 // StartSession starts a private engine server and creates a session.
@@ -185,8 +201,15 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 	if m, _, _, err := r.admission(chain, r.estimateTokens("")); err == nil && m != "" {
 		primary = m
 	}
-	workdir := firstNonEmpty(opts.Workdir, spec.Workdir, ".")
-	env, cleanup, err := r.prepareEngineConfig(primary, workdir)
+	workdir, err := NormalizeWorkdir(firstNonEmpty(opts.Workdir, spec.Workdir, "."), ".")
+	if err != nil {
+		return nil, err
+	}
+	allow, err := r.permissionAllowlist(workdir, opts.AllowedPaths)
+	if err != nil {
+		return nil, fmt.Errorf("permissions: %w", err)
+	}
+	env, cleanup, err := r.prepareEngineConfig(primary, workdir, allow)
 	if err != nil {
 		return nil, err
 	}
@@ -255,6 +278,11 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 		model:      primary,
 		agent:      agent,
 		status:     "idle",
+		workdir:    workdir,
+		shellMode:  normalizeShellMode(opts.ShellMode),
+		allowlist:  allow,
+		statePath:  envValue(env, "WARDEN_PERMISSION_STATE"),
+		toolInputs: map[string]string{},
 		budget:     budget,
 		imageBase:  imageBase,
 		imageCount: imageCount,
@@ -276,7 +304,7 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 
 // prepareEngineConfig builds the scoped engine config (gateway overrides,
 // subagent policy, economy, disabled tools and skill roots).
-func (r *Runner) prepareEngineConfig(primary, workdir string) ([]string, func(), error) {
+func (r *Runner) prepareEngineConfig(primary, workdir string, allow Allowlist) ([]string, func(), error) {
 	pol := engine.SubagentPolicy{}
 	if r.subagentEnabled() {
 		sub := r.subagentModel(primary)
@@ -288,6 +316,7 @@ func (r *Runner) prepareEngineConfig(primary, workdir string) ([]string, func(),
 	if err != nil {
 		return nil, nil, fmt.Errorf("skills: %w", err)
 	}
+	state := allow.State(workdir)
 	return engine.PrepareConfig(engine.ConfigOptions{
 		Subagents:    pol,
 		Providers:    r.providerOverrides(),
@@ -300,7 +329,96 @@ func (r *Runner) prepareEngineConfig(primary, workdir string) ([]string, func(),
 		Interactive:  true,
 		ToolTimeout:  r.Cfg.Run.ToolTimeout,
 		ToolRetries:  r.Cfg.Run.ToolRetries,
+		Permissions: map[string]any{
+			"external_directory": "ask",
+			"shell":              "ask",
+		},
+		PermissionState: &state,
 	})
+}
+
+func normalizeShellMode(mode string) string {
+	if strings.EqualFold(strings.TrimSpace(mode), "always") {
+		return "always"
+	}
+	return "ask"
+}
+
+func envValue(env []string, key string) string {
+	prefix := key + "="
+	for _, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			return strings.TrimPrefix(entry, prefix)
+		}
+	}
+	return ""
+}
+
+// Workdir returns the canonical working directory of the session.
+func (s *Session) Workdir() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.workdir
+}
+
+// ShellMode returns the shell approval mode ("ask" or "always").
+func (s *Session) ShellMode() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return normalizeShellMode(s.shellMode)
+}
+
+// SetShellMode changes the shell approval mode for the current session.
+func (s *Session) SetShellMode(mode string) {
+	mode = normalizeShellMode(mode)
+	s.mu.Lock()
+	s.shellMode = mode
+	s.mu.Unlock()
+}
+
+// MoveWorkdir switches the active working directory without discarding the
+// conversation. The engine session is moved server-side and the permission
+// allowlist is recomputed for the new tree.
+func (s *Session) MoveWorkdir(ctx context.Context, raw string) (string, error) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return "", errors.New("session is closed")
+	}
+	if s.status == "streaming" {
+		s.mu.Unlock()
+		return "", errors.New("wait for the current turn to finish before switching workdir")
+	}
+	current := s.workdir
+	s.mu.Unlock()
+	resolved := ResolvePath(raw, current)
+	dir, err := NormalizeWorkdir(resolved, current)
+	if err != nil {
+		return "", err
+	}
+	if dir == current {
+		return dir, nil
+	}
+	allow, err := s.Runner.permissionAllowlist(dir, s.Options.AllowedPaths)
+	if err != nil {
+		return "", fmt.Errorf("permissions: %w", err)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := s.server.MoveSession(ctx, s.ID, dir); err != nil {
+		return "", err
+	}
+	stateErr := writePermissionState(s.statePath, allow.State(dir))
+	s.mu.Lock()
+	s.workdir = dir
+	s.allowlist = allow
+	s.Options.Workdir = dir
+	s.mu.Unlock()
+	if stateErr != nil {
+		return dir, fmt.Errorf("workdir moved but permission state update failed: %w", stateErr)
+	}
+	return dir, nil
 }
 
 // Events returns the UI event stream.
@@ -359,23 +477,27 @@ func (s *Session) Send(ctx context.Context, text string) error {
 	s.mu.Lock()
 	s.status = "streaming"
 	s.turnStarted = time.Now().UnixMilli()
+	s.awaitingStart = true
 	s.mu.Unlock()
 	if err := s.server.Prompt(ctx, s.ID, prompt, msgID); err != nil {
-		s.setStatus("error")
+		s.mu.Lock()
+		s.status = "error"
+		s.awaitingStart = false
+		s.mu.Unlock()
 		return err
 	}
 	s.mu.Lock()
 	s.lastPrompt = prompt
 	s.lastInput = text
 	s.lastMsgID = msgID
+	s.lastFailure = engine.ErrNone
 	s.attempt = 0
 	s.turns++
 	s.mu.Unlock()
 	return nil
 }
 
-// Retry resends the last prompt on the next model in the chain. It reuses the
-// original message id so the engine can deduplicate the admission.
+// Retry resends the last prompt on the next available model in the chain.
 func (s *Session) Retry(ctx context.Context) error {
 	s.mu.Lock()
 	if s.lastPrompt == "" {
@@ -386,43 +508,144 @@ func (s *Session) Retry(ctx context.Context) error {
 		s.mu.Unlock()
 		return errors.New("a turn is already running")
 	}
+	reason := s.lastFailure
+	s.mu.Unlock()
+	if reason == engine.ErrNone {
+		reason = engine.ErrUnavailable
+	}
+	return s.retryNext(ctx, reason)
+}
+
+// retryNext switches to the next model admitted by the limiter and resubmits
+// the last prompt under a fresh message id. A fresh id is required: reusing the
+// failed user message id makes the engine treat the retry as a duplicate.
+func (s *Session) retryNext(ctx context.Context, reason engine.ErrClass) error {
+	s.mu.Lock()
+	if s.lastPrompt == "" {
+		s.mu.Unlock()
+		return errors.New("nothing to retry")
+	}
 	current := s.model
 	s.attempt++
 	attempt := s.attempt
-	prompt, msgID := s.lastPrompt, s.lastMsgID
+	prompt := s.lastPrompt
 	s.mu.Unlock()
-
-	next := s.nextModel(current)
+	limit := len(s.chain)
+	if s.Cfg != nil && s.Cfg.Fallback.MaxRetries > 0 && s.Cfg.Fallback.MaxRetries < limit {
+		limit = s.Cfg.Fallback.MaxRetries
+	}
+	if attempt > limit {
+		return errors.New("retry limit reached")
+	}
+	est := 0
+	if s.Runner != nil {
+		est = s.Runner.estimateTokens(prompt)
+	}
+	next := s.nextAvailableModel(current, est)
 	if next == "" || next == current {
 		return errors.New("no other model available for retry")
-	}
-	if attempt > len(s.chain) {
-		return errors.New("retry limit reached")
 	}
 	pid, mid := modelParts(registry.EngineRef(next))
 	if err := s.server.SetModel(ctx, s.ID, pid, mid); err != nil {
 		return err
 	}
-	s.setModel(next)
-	s.addFallback(current, next, string(engine.ErrUnavailable), "main")
+	msgID := engine.NewMessageID()
 	s.mu.Lock()
+	s.model = next
+	s.lastMsgID = msgID
 	s.status = "streaming"
 	s.turnStarted = time.Now().UnixMilli()
+	s.awaitingStart = true
 	s.mu.Unlock()
+	s.addFallback(current, next, string(reason), "main")
 	if err := s.server.Prompt(ctx, s.ID, prompt, msgID); err != nil {
-		s.setStatus("error")
+		s.mu.Lock()
+		s.status = "error"
+		s.awaitingStart = false
+		s.mu.Unlock()
 		return err
 	}
 	return nil
 }
 
-func (s *Session) nextModel(current string) string {
+// nextAvailableModel returns the next model after current that the limiter
+// admits right now, skipping blocked or exhausted models.
+func (s *Session) nextAvailableModel(current string, est int) string {
+	n := len(s.chain)
+	if n == 0 {
+		return ""
+	}
+	start := 0
 	for i, m := range s.chain {
 		if m == current {
-			return s.chain[(i+1)%len(s.chain)]
+			start = i + 1
+			break
 		}
 	}
+	for i := 0; i < n; i++ {
+		m := s.chain[(start+i)%n]
+		if m == current {
+			continue
+		}
+		if s.Runner != nil && s.Runner.Lim != nil {
+			if !s.Runner.Lim.Admit(registry.LimiterKey(m), est).Allowed {
+				continue
+			}
+		}
+		return m
+	}
 	return ""
+}
+
+func executionFailureClass(typ, msg string, status int) engine.ErrClass {
+	text := strings.TrimSpace(typ + " " + msg + " " + fmt.Sprintf("%d", status))
+	if class := engine.Classify(text, 0, false); class != engine.ErrNone {
+		return class
+	}
+	switch {
+	case status == 429:
+		return engine.ErrRateLimit
+	case status == 402:
+		return engine.ErrQuota
+	case status >= 500:
+		return engine.ErrUnavailable
+	}
+	return engine.ErrNone
+}
+
+// maybeFallback records a provider cooldown and automatically retries on the
+// next admitted model for failures covered by fallback.on.
+func (s *Session) maybeFallback(class engine.ErrClass, retryAfterMs int64) bool {
+	if class == engine.ErrNone || s.Runner == nil || s.Cfg == nil || !s.Runner.shouldFallback(class) {
+		return false
+	}
+	s.mu.Lock()
+	ready := s.lastPrompt != ""
+	streaming := s.status == "streaming"
+	current := s.model
+	s.mu.Unlock()
+	if !ready || !streaming {
+		return false
+	}
+	s.blockModel(current, class, retryAfterMs)
+	return s.retryNext(s.ctx, class) == nil
+}
+
+func (s *Session) blockModel(model string, class engine.ErrClass, retryAfterMs int64) {
+	if s.Runner == nil || s.Runner.Lim == nil {
+		return
+	}
+	if class != engine.ErrRateLimit && class != engine.ErrQuota {
+		return
+	}
+	cooldown := time.Duration(retryAfterMs) * time.Millisecond
+	if cooldown <= 0 {
+		cooldown = time.Minute
+	}
+	s.Runner.Lim.Block(registry.LimiterKey(model), time.Now().Add(cooldown))
+	if s.Runner.Cfg != nil && s.Runner.Cfg.StateFile != "" {
+		_ = s.Runner.persist(nil)
+	}
 }
 
 // Interrupt stops the current execution.
@@ -510,8 +733,14 @@ func publicAgentMode(agent string) string {
 	return "agent"
 }
 
-// ReplyInteraction answers a pending question or confirm prompt.
+// ReplyInteraction answers a pending question or confirm prompt for the main
+// session. Forms emitted by subagent sessions use ReplyInteractionFor.
 func (s *Session) ReplyInteraction(ctx context.Context, formID string, answer map[string]any) error {
+	return s.ReplyInteractionFor(ctx, s.ID, formID, answer)
+}
+
+// ReplyInteractionFor answers a pending form on the given engine session.
+func (s *Session) ReplyInteractionFor(ctx context.Context, sessionID, formID string, answer map[string]any) error {
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()
@@ -521,11 +750,19 @@ func (s *Session) ReplyInteraction(ctx context.Context, formID string, answer ma
 	if strings.TrimSpace(formID) == "" {
 		return errors.New("missing interaction id")
 	}
-	return s.server.ReplyForm(ctx, s.ID, formID, answer)
+	if strings.TrimSpace(sessionID) == "" {
+		sessionID = s.ID
+	}
+	return s.server.ReplyForm(ctx, sessionID, formID, answer)
 }
 
 // CancelInteraction dismisses a pending question or confirm prompt.
 func (s *Session) CancelInteraction(ctx context.Context, formID, reason string) error {
+	return s.CancelInteractionFor(ctx, s.ID, formID, reason)
+}
+
+// CancelInteractionFor dismisses a form on the given engine session.
+func (s *Session) CancelInteractionFor(ctx context.Context, sessionID, formID, reason string) error {
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()
@@ -535,7 +772,43 @@ func (s *Session) CancelInteraction(ctx context.Context, formID, reason string) 
 	if strings.TrimSpace(formID) == "" {
 		return errors.New("missing interaction id")
 	}
-	return s.server.CancelForm(ctx, s.ID, formID, reason)
+	if strings.TrimSpace(sessionID) == "" {
+		sessionID = s.ID
+	}
+	return s.server.CancelForm(ctx, sessionID, formID, reason)
+}
+
+// ReplyPermissionRequest answers an engine-native permission.asked request.
+// Allowed requests are answered with "once" and denials with "reject";
+// persistent "always" grants are never issued from the TUI.
+func (s *Session) ReplyPermissionRequest(ctx context.Context, sessionID, requestID string, allow bool) error {
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return errors.New("session is closed")
+	}
+	if strings.TrimSpace(requestID) == "" {
+		return errors.New("missing permission request id")
+	}
+	if strings.TrimSpace(sessionID) == "" {
+		sessionID = s.ID
+	}
+	decision := "once"
+	if !allow {
+		decision = "reject"
+	}
+	return s.server.ReplyPermission(ctx, sessionID, requestID, decision)
+}
+
+// ReplyPermissionForm answers a permission form created by the workdir guard
+// plugin.
+func (s *Session) ReplyPermissionForm(ctx context.Context, sessionID, formID string, allow bool) error {
+	value := "deny"
+	if allow {
+		value = "allow"
+	}
+	return s.ReplyInteractionFor(ctx, sessionID, formID, map[string]any{"decision": value})
 }
 
 // Snapshot returns a consistent view for the UI.
@@ -555,6 +828,7 @@ func (s *Session) Snapshot() Snapshot {
 		Usage:     s.usage,
 		Images:    images,
 		ImageCost: imageCost,
+		Workdir:   s.workdir,
 		Fallbacks: append([]report.FallbackEvent(nil), s.fallbacks...),
 		RateWaits: s.rateWaits,
 	}
@@ -746,6 +1020,7 @@ func (s *Session) completeTurn(status string, ev SessionEvent) bool {
 		return false
 	}
 	s.status = status
+	s.awaitingStart = false
 	s.mu.Unlock()
 	if s.Runner != nil {
 		s.RefreshUsage()
@@ -791,6 +1066,7 @@ func (s *Session) failStream(reason error) {
 	if streaming {
 		s.status = "error"
 	}
+	s.awaitingStart = false
 	s.mu.Unlock()
 	if streaming {
 		s.emit(SessionEvent{Kind: EventExecutionFailed, Err: msg})
@@ -807,10 +1083,17 @@ func (s *Session) handle(ev engineserver.Event) {
 		SessionID string `json:"sessionID"`
 	}
 	_ = json.Unmarshal(ev.Data, &base)
-	if base.SessionID != "" && base.SessionID != s.ID && ev.Type != "permission.asked" {
+	subagent := base.SessionID != "" && base.SessionID != s.ID
+	if ev.Type == "session.tool.input.ended" {
+		s.rememberToolInput(base.SessionID, ev.Data)
+		if subagent {
+			return
+		}
+	}
+	if subagent && ev.Type != "permission.asked" && ev.Type != "form.created" && ev.Type != "form.replied" && ev.Type != "form.cancelled" {
 		// Subagent activity is reflected in the usage poll; keep the main
-		// transcript focused. Permission requests must still be answered for
-		// subagent sessions, otherwise they block.
+		// transcript focused. Permission and form requests must still reach
+		// the UI for subagent sessions, otherwise they block.
 		return
 	}
 	switch ev.Type {
@@ -940,7 +1223,10 @@ func (s *Session) handle(ev engineserver.Event) {
 			CacheRead: d.Tokens.Cache.Read, CacheWrite: d.Tokens.Cache.Write,
 		}})
 	case "session.execution.started":
-		s.setStatus("streaming")
+		s.mu.Lock()
+		s.awaitingStart = false
+		s.status = "streaming"
+		s.mu.Unlock()
 		s.emit(SessionEvent{Kind: EventExecutionStart})
 	case "session.execution.succeeded":
 		s.completeTurn("idle", SessionEvent{Kind: EventExecutionOK})
@@ -949,8 +1235,10 @@ func (s *Session) handle(ev engineserver.Event) {
 	case "session.execution.failed":
 		var d struct {
 			Error struct {
-				Type    string `json:"type"`
-				Message string `json:"message"`
+				Type         string `json:"type"`
+				Message      string `json:"message"`
+				Status       int    `json:"status"`
+				RetryAfterMs int64  `json:"retryAfterMs"`
 			} `json:"error"`
 		}
 		_ = json.Unmarshal(ev.Data, &d)
@@ -958,8 +1246,21 @@ func (s *Session) handle(ev engineserver.Event) {
 		if msg == "" {
 			msg = "engine execution failed"
 		}
+		class := executionFailureClass(d.Error.Type, msg, d.Error.Status)
+		s.mu.Lock()
+		s.lastFailure = class
+		s.mu.Unlock()
+		if s.maybeFallback(class, d.Error.RetryAfterMs) {
+			return
+		}
 		s.completeTurn("error", SessionEvent{Kind: EventExecutionFailed, Err: engine.Sanitize(msg), Text: d.Error.Type})
 	case "session.idle":
+		s.mu.Lock()
+		awaitingStart := s.awaitingStart
+		s.mu.Unlock()
+		if awaitingStart {
+			return
+		}
 		s.completeTurn("idle", SessionEvent{Kind: EventExecutionOK})
 	case "permission.asked":
 		var d struct {
@@ -967,24 +1268,53 @@ func (s *Session) handle(ev engineserver.Event) {
 			SessionID string   `json:"sessionID"`
 			Action    string   `json:"action"`
 			Resources []string `json:"resources"`
+			Save      []string `json:"save"`
+			Source    struct {
+				Type      string `json:"type"`
+				MessageID string `json:"messageID"`
+				ID        string `json:"id"`
+			} `json:"source"`
 		}
 		_ = json.Unmarshal(ev.Data, &d)
 		sid := d.SessionID
 		if sid == "" {
 			sid = s.ID
 		}
-		if s.Cfg.Run.Auto() {
+		if d.ID == "" {
+			break
+		}
+		if s.shouldAutoAllowPermission(sid, d.Source.MessageID, d.Source.ID, d.Action, d.Resources) {
 			reqID := d.ID
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
-				if err := s.server.ReplyPermission(ctx, sid, reqID, "always"); err != nil {
+				if err := s.server.ReplyPermission(ctx, sid, reqID, "once"); err != nil {
 					s.emit(SessionEvent{Kind: EventNotice, Text: "auto-approve failed: " + engine.Sanitize(err.Error())})
 				}
 			}()
-			s.emit(SessionEvent{Kind: EventNotice, Text: "auto-approved " + d.Action})
-		} else {
-			s.emit(SessionEvent{Kind: EventNotice, Text: "permission requested: " + d.Action})
+			break
+		}
+		s.emit(SessionEvent{Kind: EventInteraction, Interaction: &Interaction{
+			ID:               d.ID,
+			SessionID:        sid,
+			Kind:             "permission",
+			Title:            "Permission required",
+			Action:           d.Action,
+			Resources:        append([]string(nil), d.Resources...),
+			Save:             append([]string(nil), d.Save...),
+			EnginePermission: true,
+		}})
+	case "permission.replied":
+		var d struct {
+			RequestID string `json:"requestID"`
+			ID        string `json:"id"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		if d.RequestID == "" {
+			d.RequestID = d.ID
+		}
+		if d.RequestID != "" {
+			s.emit(SessionEvent{Kind: EventInteractionResolved, FormID: d.RequestID})
 		}
 	case "form.created":
 		s.handleFormCreated(ev.Data)
@@ -1003,6 +1333,106 @@ func (s *Session) handle(ev engineserver.Event) {
 	case "session.compaction.started", "session.compaction.ended":
 		s.emit(SessionEvent{Kind: EventNotice, Text: "context compaction " + strings.TrimPrefix(ev.Type, "session.compaction.")})
 	}
+}
+
+func toolInputKey(sessionID, messageID, toolID string) string {
+	return sessionID + "|" + messageID + "|" + toolID
+}
+
+func (s *Session) rememberToolInput(sessionID string, raw json.RawMessage) {
+	var d struct {
+		SessionID          string `json:"sessionID"`
+		AssistantMessageID string `json:"assistantMessageID"`
+		ID                 string `json:"id"`
+		Text               string `json:"text"`
+	}
+	if json.Unmarshal(raw, &d) != nil {
+		return
+	}
+	if d.SessionID == "" {
+		d.SessionID = sessionID
+	}
+	if d.SessionID == "" {
+		d.SessionID = s.ID
+	}
+	if d.ID == "" {
+		return
+	}
+	s.mu.Lock()
+	if s.toolInputs == nil {
+		s.toolInputs = map[string]string{}
+	}
+	if len(s.toolInputs) > 512 {
+		s.toolInputs = map[string]string{}
+	}
+	s.toolInputs[toolInputKey(d.SessionID, d.AssistantMessageID, d.ID)] = d.Text
+	s.mu.Unlock()
+}
+
+func (s *Session) shouldAutoAllowPermission(sid, messageID, toolID, action string, resources []string) bool {
+	s.mu.Lock()
+	shellMode := normalizeShellMode(s.shellMode)
+	allow := s.allowlist
+	workdir := s.workdir
+	input, hasInput := s.toolInputs[toolInputKey(sid, messageID, toolID)]
+	s.mu.Unlock()
+	switch action {
+	case "shell":
+		return shellMode == "always"
+	case "external_directory":
+		if shellMode == "always" && len(resources) == 1 && resources[0] == "*" {
+			// The engine reports "*" when a shell command cannot be
+			// parsed; in permissive shell mode the user already opted in.
+			return true
+		}
+		if len(resources) == 0 {
+			return false
+		}
+		allCovered := true
+		for _, resource := range resources {
+			if !allow.CoversResourcePattern(resource) {
+				allCovered = false
+				break
+			}
+		}
+		if allCovered {
+			return true
+		}
+		if hasInput {
+			paths := extractInputPaths(input)
+			if len(paths) > 0 {
+				for _, raw := range paths {
+					if !allow.AllowsInputPath(raw, workdir) {
+						return false
+					}
+				}
+				return true
+			}
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func metadataStrings(value any) []string {
+	switch v := value.(type) {
+	case []string:
+		return append([]string(nil), v...)
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			if s, ok := item.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	case string:
+		if v != "" {
+			return []string{v}
+		}
+	}
+	return nil
 }
 
 func (s *Session) handleFormCreated(raw json.RawMessage) {
@@ -1029,22 +1459,58 @@ func (s *Session) handleFormCreated(raw json.RawMessage) {
 	if err := json.Unmarshal(raw, &d); err != nil || d.Form.ID == "" {
 		return
 	}
-	if d.Form.SessionID != "" && d.Form.SessionID != s.ID {
-		return
-	}
 	kind, _ := d.Form.Metadata["kind"].(string)
-	if kind != "question" && kind != "confirm" {
+	if kind != "question" && kind != "confirm" && kind != "permission" {
 		return
 	}
-	if len(d.Form.Fields) == 0 {
+	if len(d.Form.Fields) == 0 && kind != "permission" {
 		return
 	}
-	field := d.Form.Fields[0]
+	var field struct {
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		Custom      bool   `json:"custom"`
+		Options     []struct {
+			Value       string `json:"value"`
+			Label       string `json:"label"`
+			Description string `json:"description"`
+		} `json:"options"`
+	}
+	if len(d.Form.Fields) > 0 {
+		field.Title = d.Form.Fields[0].Title
+		field.Description = d.Form.Fields[0].Description
+		field.Custom = d.Form.Fields[0].Custom
+		for _, o := range d.Form.Fields[0].Options {
+			field.Options = append(field.Options, struct {
+				Value       string `json:"value"`
+				Label       string `json:"label"`
+				Description string `json:"description"`
+			}{Value: o.Value, Label: o.Label, Description: o.Description})
+		}
+	}
+	if kind == "permission" {
+		action, _ := d.Form.Metadata["action"].(string)
+		if action == "" {
+			action = "external_directory"
+		}
+		interaction := &Interaction{
+			ID:        d.Form.ID,
+			SessionID: d.Form.SessionID,
+			Kind:      "permission",
+			Title:     "Permission required",
+			Action:    action,
+			Resources: metadataStrings(d.Form.Metadata["resources"]),
+			Save:      metadataStrings(d.Form.Metadata["save"]),
+		}
+		s.emit(SessionEvent{Kind: EventInteraction, Interaction: interaction})
+		return
+	}
 	interaction := &Interaction{
-		ID:      d.Form.ID,
-		Kind:    kind,
-		Title:   field.Title,
-		Message: field.Description,
+		ID:        d.Form.ID,
+		SessionID: d.Form.SessionID,
+		Kind:      kind,
+		Title:     field.Title,
+		Message:   field.Description,
 	}
 	if interaction.Title == "" {
 		interaction.Title = d.Form.Title

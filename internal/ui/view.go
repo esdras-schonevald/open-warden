@@ -184,10 +184,7 @@ func (m *Model) bodyView() string {
 func (m *Model) headerView() string {
 	model := m.currentModel()
 	economy := m.economyMode()
-	workdir := m.opts.Warden.Workdir
-	if workdir == "" {
-		workdir = "."
-	}
+	workdir := m.currentWorkdir()
 	left := fmt.Sprintf(" open warden v%s ", m.opts.Version)
 	if m.updateInfo.Available {
 		left = fmt.Sprintf(" open warden v%s ↑%s ", m.opts.Version, m.updateInfo.Latest)
@@ -196,9 +193,7 @@ func (m *Model) headerView() string {
 	if cm := m.opts.Cfg.Economy.CodeMode; cm != "" && cm != "off" {
 		parts = append(parts, "codemode "+cm)
 	}
-	if m.width >= 110 {
-		parts = append(parts, workdir)
-	}
+	parts = append(parts, workdir)
 	status := m.status
 	if status == "" {
 		status = "idle"
@@ -249,10 +244,7 @@ func (m *Model) splashView(width, height int) string {
 	b.WriteString("\n")
 	b.WriteString(styleAccent.Render(fmt.Sprintf("open-warden v%s", m.opts.Version)))
 	b.WriteString("\n\n")
-	workdir := m.opts.Warden.Workdir
-	if workdir == "" {
-		workdir = "."
-	}
+	workdir := m.currentWorkdir()
 	entry := fmt.Sprintf("%s · %s · economy %s · %s", m.currentModel(), m.agentModeName(), m.economyMode(), workdir)
 	if cm := m.opts.Cfg.Economy.CodeMode; cm != "" && cm != "off" {
 		entry = fmt.Sprintf("%s · %s · economy %s · codemode %s · %s", m.currentModel(), m.agentModeName(), m.economyMode(), cm, workdir)
@@ -286,6 +278,11 @@ func (m *Model) inputStatus() string {
 	if m.interaction != nil {
 		label := "question · click an option or type your answer · enter sends · esc interrupts"
 		switch {
+		case m.interaction.Kind == "permission":
+			label = "permission · click Confirm or Deny · esc denies"
+			if n := len(m.interactionQueue); n > 0 {
+				label += fmt.Sprintf(" · %d queued", n)
+			}
 		case m.interaction.Kind == "confirm":
 			label = "confirm · click Confirm or press Enter · esc interrupts"
 		case !m.interaction.AllowText:
@@ -495,6 +492,8 @@ func (m *Model) sidebarView(height int) string {
 		line("balance ", "n/a")
 	}
 	line("limit   ", m.limitSource())
+	line("workdir ", m.currentWorkdir())
+	line("shell   ", m.currentShellMode())
 	line("elapsed ", formatDuration(m.snap.Elapsed))
 	line("turns   ", fmt.Sprintf("%d", m.snap.Turns))
 	if u := m.snap.Usage; u != nil {
