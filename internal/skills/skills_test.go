@@ -41,6 +41,10 @@ description: invalid
 name: nodesc
 ---
 `)
+	writeSkill(t, root, "README.md", `# Skills
+
+Repository overview, not a skill.
+`)
 
 	res := Discover([]string{root})
 	if len(res.Skills) != 3 {
@@ -61,6 +65,9 @@ name: nodesc
 	}
 	if !strings.Contains(strings.Join(res.Warnings, "\n"), "missing description") {
 		t.Fatalf("missing description warning: %v", res.Warnings)
+	}
+	if strings.Contains(strings.Join(res.Warnings, "\n"), "README") {
+		t.Fatalf("README.md should not be treated as a skill: %v", res.Warnings)
 	}
 }
 

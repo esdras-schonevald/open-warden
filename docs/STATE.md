@@ -1,13 +1,20 @@
 # Project state
 
-Last updated: 2026-12-19 (0.20.0 autonomous fallback and TUI permissions/workdir).
+Last updated: 2026-12-19 (0.20.1 skills root README discovery fix).
 
 ## Current version
 
-`0.20.0` (tagged `v0.20.0`; the 0.13.0 external-integration evaluation remains a
+`0.20.1` (tagged `v0.20.1`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.20.1 — ignore repository README at skill roots
+
+- Skill discovery now skips a top-level `README.md` so a harness-agnostic skill
+  repository can use its root (with README and LICENSE) as a `skills.paths`
+  entry without reporting the README as an invalid skill. Covered by a
+  discovery regression test.
 
 ### 0.20.0 — autonomous fallback, TUI permissions and workdir switching
 
@@ -435,6 +442,7 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.20.1: skill discovery ignores repository root README.md.
 - 0.20.0: automatic provider fallback and fresh-id retry tests, persisted
   limiter cooldown/merge tests, TUI permission panel/queue/shell/workdir tests,
   allowlist and relative move-workdir tests, and engine permission-state/plugin
