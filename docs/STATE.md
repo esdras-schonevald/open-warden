@@ -1,13 +1,24 @@
 # Project state
 
-Last updated: 2026-12-19 (0.20.1 skills root README discovery fix).
+Last updated: 2026-12-19 (0.21.0 TUI interaction clicks and keyboard controls).
 
 ## Current version
 
-`0.20.1` (tagged `v0.20.1`; the 0.13.0 external-integration evaluation remains a
+`0.21.0` (tagged `v0.21.0`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.21.0 — reliable TUI interaction clicks and keyboard controls
+
+- Fixed option clicks in TUI question panels: hit rows are now derived from the
+  actual rendered header/body/status line counts instead of a fixed
+  `viewport + 3` offset, and left press/release mouse events are accepted.
+- Added TTY-friendly keyboard controls for formal panels: `Enter` confirms
+  `confirm` and permission panels, `Esc` denies permission panels, and number
+  keys `1`-`9` select question options even when free-text answers are allowed.
+  Mouse clicks remain supported outside the TTY.
+- Updated panel labels and status hints to expose the keyboard alternatives.
 
 ### 0.20.1 — ignore repository README at skill roots
 
@@ -442,6 +453,8 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.21.0: TUI question click hit-testing and keyboard confirmation/selection
+  tests.
 - 0.20.1: skill discovery ignores repository root README.md.
 - 0.20.0: automatic provider fallback and fresh-id retry tests, persisted
   limiter cooldown/merge tests, TUI permission panel/queue/shell/workdir tests,

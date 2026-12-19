@@ -121,9 +121,9 @@ the user.
 Download `Warden-<version>-x86_64.AppImage` from the GitHub release, then:
 
 ```bash
-chmod +x Warden-0.20.1-x86_64.AppImage
+chmod +x Warden-0.21.0-x86_64.AppImage
 mkdir -p ~/.local/bin
-mv Warden-0.20.1-x86_64.AppImage ~/.local/bin/warden
+mv Warden-0.21.0-x86_64.AppImage ~/.local/bin/warden
 
 warden tui -m deepseek-flash --budget 2.00
 warden run -m deepseek-flash "Fix the failing tests"
@@ -145,8 +145,8 @@ and use `bin/warden`); it has no FUSE dependency.
 The GitHub release also carries an RPM (same payload as the tarball):
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.20.1/warden-0.20.1-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.20.1-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.21.0/warden-0.21.0-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.21.0-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 
@@ -166,8 +166,8 @@ The OBS recipe repackages the portable tarball; OBS signs the RPM.
 For a local repository (no OBS account), build the RPM and run the helper:
 
 ```bash
-./packaging/build-rpm.sh 0.20.1 2.5.1
-./packaging/local-repo.sh 0.20.1
+./packaging/build-rpm.sh 0.21.0 2.5.1
+./packaging/local-repo.sh 0.21.0
 sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
 sudo zypper refresh
 sudo zypper install warden
@@ -472,9 +472,10 @@ description: Use when about to edit Go code, before changing files.
 - **Interactive tool calls**: the TUI exposes `question`, `confirm` and the
   permission panel to the agent. `question` asks one question with 2-3
   clickable options plus a free-text answer (disabled when the agent passes
-  `--only-options` / `only_options`). `confirm` shows a clickable confirmation
-  button before an implementation starts. Use `/cancel` to dismiss a pending
-  prompt or deny a permission request.
+  `--only-options` / `only_options`); in the TTY, number keys `1`-`9` select
+  options without a mouse. `confirm` and permission panels accept `Enter` to
+  confirm and `Esc` to deny/cancel, and remain clickable outside the TTY. Use
+  `/cancel` to dismiss a pending prompt or deny a permission request.
 - **Slash commands**: typing `/...` and pressing `Enter` clears the input
   immediately and records the command as a distinct styled line in the
   transcript, followed by its output. Commands are unavailable while a turn is
