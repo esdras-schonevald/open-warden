@@ -3,7 +3,7 @@ Name:           warden
 Version:        %{warden_version}
 Release:        0
 Summary:        Guarded, budgeted coding-agent execution
-License:        MIT
+License:        GPL-3.0-only
 URL:            https://github.com/esdras-schonevald/open-warden
 Source0:        Warden-%{version}-x86_64.tar.gz
 Source1:        warden-wrapper.sh
