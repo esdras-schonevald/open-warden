@@ -45,10 +45,10 @@ type Options struct {
 	// AllowedPaths lists extra files or directories supplied by the caller
 	// that interactive sessions may access without asking.
 	AllowedPaths []string
-	// ShellMode controls shell approvals in interactive sessions: "ask"
-	// (default) requires a formal confirmation for every shell command;
-	// "always" approves shell commands automatically.
-	ShellMode string
+	// PermissionMode controls interactive approvals: "open" (default) allows
+	// all tools without confirmation; "guarded" asks for shell commands and
+	// non-allowlisted external paths.
+	PermissionMode string
 }
 
 // Runner executes warden runs.

@@ -112,21 +112,22 @@ type ModelWindow struct {
 
 // Snapshot is the data the UI needs to render the consumption panel.
 type Snapshot struct {
-	SessionID string
-	Model     string
-	Agent     string
-	Status    string
-	Turns     int
-	Elapsed   time.Duration
-	Budget    float64
-	Cost      float64
-	Usage     *usage.Report
-	Images    int
-	ImageCost float64
-	Workdir   string
-	Windows   []ModelWindow
-	Fallbacks []report.FallbackEvent
-	RateWaits int
+	SessionID      string
+	Model          string
+	Agent          string
+	Status         string
+	Turns          int
+	Elapsed        time.Duration
+	Budget         float64
+	Cost           float64
+	Usage          *usage.Report
+	Images         int
+	ImageCost      float64
+	Workdir        string
+	PermissionMode string
+	Windows        []ModelWindow
+	Fallbacks      []report.FallbackEvent
+	RateWaits      int
 }
 
 // Session is a long-lived interactive engine session. It is additive: the
@@ -149,34 +150,34 @@ type Session struct {
 	events   chan SessionEvent
 	evCancel context.CancelFunc
 
-	mu            sync.Mutex
-	model         string
-	agent         string
-	status        string
-	workdir       string
-	shellMode     string
-	allowlist     Allowlist
-	statePath     string
-	toolInputs    map[string]string
-	turns         int
-	budget        float64
-	spent         float64
-	imageBase     float64
-	imageCount    int
-	usage         *usage.Report
-	fallbacks     []report.FallbackEvent
-	rateWaits     int
-	lastPrompt    string
-	lastInput     string
-	lastMsgID     string
-	lastFailure   engine.ErrClass
-	attempt       int
-	awaitingStart bool
-	turnStarted   int64
-	lastEvent     time.Time
-	streamRetry   time.Duration
-	closed        bool
-	wg            sync.WaitGroup
+	mu             sync.Mutex
+	model          string
+	agent          string
+	status         string
+	workdir        string
+	permissionMode string
+	allowlist      Allowlist
+	statePath      string
+	toolInputs     map[string]string
+	turns          int
+	budget         float64
+	spent          float64
+	imageBase      float64
+	imageCount     int
+	usage          *usage.Report
+	fallbacks      []report.FallbackEvent
+	rateWaits      int
+	lastPrompt     string
+	lastInput      string
+	lastMsgID      string
+	lastFailure    engine.ErrClass
+	attempt        int
+	awaitingStart  bool
+	turnStarted    int64
+	lastEvent      time.Time
+	streamRetry    time.Duration
+	closed         bool
+	wg             sync.WaitGroup
 }
 
 // StartSession starts a private engine server and creates a session.
@@ -205,11 +206,16 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 	if err != nil {
 		return nil, err
 	}
+	permissionMode := opts.PermissionMode
+	if permissionMode == "" && r.Cfg != nil {
+		permissionMode = r.Cfg.Permissions.Mode
+	}
+	permissionMode = NormalizePermissionMode(permissionMode)
 	allow, err := r.permissionAllowlist(workdir, opts.AllowedPaths)
 	if err != nil {
 		return nil, fmt.Errorf("permissions: %w", err)
 	}
-	env, cleanup, err := r.prepareEngineConfig(primary, workdir, allow)
+	env, cleanup, err := r.prepareEngineConfig(primary, workdir, allow, permissionMode)
 	if err != nil {
 		return nil, err
 	}
@@ -263,29 +269,29 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 	}
 	imageBase, imageCount := r.imageSnapshot()
 	s := &Session{
-		Runner:     r,
-		Options:    opts,
-		Cfg:        r.Cfg,
-		ID:         id,
-		Started:    time.Now(),
-		server:     srv,
-		cleanup:    cleanup,
-		chain:      chain,
-		ephemeral:  !opts.KeepSession,
-		ctx:        sctx,
-		cancel:     cancel,
-		events:     make(chan SessionEvent, 256),
-		model:      primary,
-		agent:      agent,
-		status:     "idle",
-		workdir:    workdir,
-		shellMode:  normalizeShellMode(opts.ShellMode),
-		allowlist:  allow,
-		statePath:  envValue(env, "WARDEN_PERMISSION_STATE"),
-		toolInputs: map[string]string{},
-		budget:     budget,
-		imageBase:  imageBase,
-		imageCount: imageCount,
+		Runner:         r,
+		Options:        opts,
+		Cfg:            r.Cfg,
+		ID:             id,
+		Started:        time.Now(),
+		server:         srv,
+		cleanup:        cleanup,
+		chain:          chain,
+		ephemeral:      !opts.KeepSession,
+		ctx:            sctx,
+		cancel:         cancel,
+		events:         make(chan SessionEvent, 256),
+		model:          primary,
+		agent:          agent,
+		status:         "idle",
+		workdir:        workdir,
+		permissionMode: permissionMode,
+		allowlist:      allow,
+		statePath:      envValue(env, "WARDEN_PERMISSION_STATE"),
+		toolInputs:     map[string]string{},
+		budget:         budget,
+		imageBase:      imageBase,
+		imageCount:     imageCount,
 	}
 	evCtx, evCancel := context.WithCancel(sctx)
 	s.evCancel = evCancel
@@ -304,7 +310,7 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 
 // prepareEngineConfig builds the scoped engine config (gateway overrides,
 // subagent policy, economy, disabled tools and skill roots).
-func (r *Runner) prepareEngineConfig(primary, workdir string, allow Allowlist) ([]string, func(), error) {
+func (r *Runner) prepareEngineConfig(primary, workdir string, allow Allowlist, mode string) ([]string, func(), error) {
 	pol := engine.SubagentPolicy{}
 	if r.subagentEnabled() {
 		sub := r.subagentModel(primary)
@@ -316,7 +322,7 @@ func (r *Runner) prepareEngineConfig(primary, workdir string, allow Allowlist) (
 	if err != nil {
 		return nil, nil, fmt.Errorf("skills: %w", err)
 	}
-	state := allow.State(workdir)
+	state := allow.State(workdir, mode)
 	return engine.PrepareConfig(engine.ConfigOptions{
 		Subagents:    pol,
 		Providers:    r.providerOverrides(),
@@ -337,11 +343,17 @@ func (r *Runner) prepareEngineConfig(primary, workdir string, allow Allowlist) (
 	})
 }
 
-func normalizeShellMode(mode string) string {
-	if strings.EqualFold(strings.TrimSpace(mode), "always") {
-		return "always"
+// NormalizePermissionMode maps a permission mode to "open" or "guarded".
+// Unknown values default to open, the permissive interactive default.
+func NormalizePermissionMode(mode string) string {
+	if strings.EqualFold(strings.TrimSpace(mode), "guarded") {
+		return "guarded"
 	}
-	return "ask"
+	return "open"
+}
+
+func normalizePermissionMode(mode string) string {
+	return NormalizePermissionMode(mode)
 }
 
 func envValue(env []string, key string) string {
@@ -361,19 +373,32 @@ func (s *Session) Workdir() string {
 	return s.workdir
 }
 
-// ShellMode returns the shell approval mode ("ask" or "always").
-func (s *Session) ShellMode() string {
+// PermissionMode returns the interactive permission mode ("open" or "guarded").
+func (s *Session) PermissionMode() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return normalizeShellMode(s.shellMode)
+	return normalizePermissionMode(s.permissionMode)
 }
 
-// SetShellMode changes the shell approval mode for the current session.
-func (s *Session) SetShellMode(mode string) {
-	mode = normalizeShellMode(mode)
+// SetPermissionMode changes the interactive permission mode for the current
+// session and updates the workdir guard state so the plugin follows live.
+func (s *Session) SetPermissionMode(mode string) error {
+	mode = NormalizePermissionMode(mode)
 	s.mu.Lock()
-	s.shellMode = mode
+	if s.closed {
+		s.mu.Unlock()
+		return errors.New("session is closed")
+	}
+	s.permissionMode = mode
+	s.Options.PermissionMode = mode
+	workdir := s.workdir
+	allow := s.allowlist
+	statePath := s.statePath
 	s.mu.Unlock()
+	if statePath != "" {
+		return writePermissionState(statePath, allow.State(workdir, mode))
+	}
+	return nil
 }
 
 // MoveWorkdir switches the active working directory without discarding the
@@ -390,6 +415,7 @@ func (s *Session) MoveWorkdir(ctx context.Context, raw string) (string, error) {
 		return "", errors.New("wait for the current turn to finish before switching workdir")
 	}
 	current := s.workdir
+	mode := normalizePermissionMode(s.permissionMode)
 	s.mu.Unlock()
 	resolved := ResolvePath(raw, current)
 	dir, err := NormalizeWorkdir(resolved, current)
@@ -409,7 +435,7 @@ func (s *Session) MoveWorkdir(ctx context.Context, raw string) (string, error) {
 	if err := s.server.MoveSession(ctx, s.ID, dir); err != nil {
 		return "", err
 	}
-	stateErr := writePermissionState(s.statePath, allow.State(dir))
+	stateErr := writePermissionState(s.statePath, allow.State(dir, mode))
 	s.mu.Lock()
 	s.workdir = dir
 	s.allowlist = allow
@@ -817,20 +843,21 @@ func (s *Session) Snapshot() Snapshot {
 	defer s.mu.Unlock()
 	imageCost, images := s.Runner.imageDelta(s.imageBase, s.imageCount)
 	out := Snapshot{
-		SessionID: s.ID,
-		Model:     registry.PublicName(s.model),
-		Agent:     publicAgentMode(s.agent),
-		Status:    s.status,
-		Turns:     s.turns,
-		Elapsed:   time.Since(s.Started),
-		Budget:    s.budget,
-		Cost:      s.spent,
-		Usage:     s.usage,
-		Images:    images,
-		ImageCost: imageCost,
-		Workdir:   s.workdir,
-		Fallbacks: append([]report.FallbackEvent(nil), s.fallbacks...),
-		RateWaits: s.rateWaits,
+		SessionID:      s.ID,
+		Model:          registry.PublicName(s.model),
+		Agent:          publicAgentMode(s.agent),
+		Status:         s.status,
+		Turns:          s.turns,
+		Elapsed:        time.Since(s.Started),
+		Budget:         s.budget,
+		Cost:           s.spent,
+		Usage:          s.usage,
+		Images:         images,
+		ImageCost:      imageCost,
+		Workdir:        s.workdir,
+		PermissionMode: normalizePermissionMode(s.permissionMode),
+		Fallbacks:      append([]report.FallbackEvent(nil), s.fallbacks...),
+		RateWaits:      s.rateWaits,
 	}
 	for _, m := range s.chain {
 		out.Windows = append(out.Windows, ModelWindow{
@@ -1371,20 +1398,18 @@ func (s *Session) rememberToolInput(sessionID string, raw json.RawMessage) {
 
 func (s *Session) shouldAutoAllowPermission(sid, messageID, toolID, action string, resources []string) bool {
 	s.mu.Lock()
-	shellMode := normalizeShellMode(s.shellMode)
+	mode := normalizePermissionMode(s.permissionMode)
 	allow := s.allowlist
 	workdir := s.workdir
 	input, hasInput := s.toolInputs[toolInputKey(sid, messageID, toolID)]
 	s.mu.Unlock()
+	if mode == "open" {
+		return true
+	}
 	switch action {
 	case "shell":
-		return shellMode == "always"
+		return false
 	case "external_directory":
-		if shellMode == "always" && len(resources) == 1 && resources[0] == "*" {
-			// The engine reports "*" when a shell command cannot be
-			// parsed; in permissive shell mode the user already opted in.
-			return true
-		}
 		if len(resources) == 0 {
 			return false
 		}

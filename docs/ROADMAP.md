@@ -68,6 +68,7 @@ release only while the mistake is still fresh, and record the correction in
 | 0.20.0 | Automatic reactive fallback + provider cooldown; TUI workdir switching, formal permission panel, shell toggle and allowlist/symlink guard | 2.5.1 | $1.00 | done |
 | 0.20.1 | Ignore repository README.md when a skill root is a harness-agnostic repo root | 2.5.1 | $0.05 | done |
 | 0.21.0 | TUI interaction click reliability + keyboard controls (Enter confirm, Esc deny, number-key option selection) | 2.5.1 | $0.20 | done |
+| 0.22.0 | Open-by-default interactive permissions with visible header/sidebar badge and Ctrl+G / /permissions open|guarded toggle | 2.5.1 | $0.25 | done |
 | next | Distribution B2: publish the OBS `home:` repo so `zypper install warden` works by name (requires OBS account) | 2.5.1 | $0.50 | next |
 
 Version numbers in the first column are historical except `next`, which

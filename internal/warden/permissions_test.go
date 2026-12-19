@@ -65,34 +65,39 @@ func TestShouldAutoAllowPermissionShellAndExternal(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Session{
-		Runner:    r,
-		Cfg:       cfg,
-		workdir:   workdir,
-		allowlist: allow,
-		shellMode: "ask",
+		Runner:         r,
+		Cfg:            cfg,
+		workdir:        workdir,
+		allowlist:      allow,
+		permissionMode: "open",
 		toolInputs: map[string]string{
 			"ses|msg|allowed": `{"path":"` + extraFile + `"}`,
 			"ses|msg|outside": `{"path":"/etc/passwd"}`,
 		},
 	}
-	if s.shouldAutoAllowPermission("ses", "msg", "allowed", "shell", []string{"ls *"}) {
-		t.Fatal("shell must ask by default")
-	}
-	s.SetShellMode("always")
 	if !s.shouldAutoAllowPermission("ses", "msg", "allowed", "shell", []string{"ls *"}) {
-		t.Fatal("shell always should auto-allow shell requests")
+		t.Fatal("open mode should auto-allow shell requests")
+	}
+	if !s.shouldAutoAllowPermission("ses", "msg", "outside", "external_directory", []string{"/etc/*"}) {
+		t.Fatal("open mode should auto-allow external requests")
+	}
+	if err := s.SetPermissionMode("guarded"); err != nil {
+		t.Fatal(err)
+	}
+	if s.shouldAutoAllowPermission("ses", "msg", "allowed", "shell", []string{"ls *"}) {
+		t.Fatal("guarded mode must ask for shell requests")
 	}
 	if !s.shouldAutoAllowPermission("ses", "msg", "allowed", "external_directory", []string{workdir + "/*"}) {
-		t.Fatal("workdir subtree should be auto-allowed")
+		t.Fatal("workdir subtree should be auto-allowed in guarded mode")
 	}
 	if s.shouldAutoAllowPermission("ses", "msg", "outside", "external_directory", []string{"/etc/*"}) {
-		t.Fatal("resource pattern outside allowlist must ask")
+		t.Fatal("resource pattern outside allowlist must ask in guarded mode")
 	}
 	if !s.shouldAutoAllowPermission("ses", "msg", "allowed", "external_directory", []string{filepath.Dir(extraFile) + "/*"}) {
-		t.Fatal("exact allowlisted tool input should be auto-allowed")
+		t.Fatal("exact allowlisted tool input should be auto-allowed in guarded mode")
 	}
 	if s.shouldAutoAllowPermission("ses", "msg", "outside", "external_directory", []string{filepath.Dir(extraFile) + "/*"}) {
-		t.Fatal("non-allowlisted tool input must ask")
+		t.Fatal("non-allowlisted tool input must ask in guarded mode")
 	}
 }
 

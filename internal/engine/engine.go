@@ -259,6 +259,7 @@ type ModelDef struct {
 // treats as already permitted, so the plugin can detect symlink escapes that
 // the engine's lexical external_directory check cannot see.
 type PermissionState struct {
+	Mode    string   `json:"mode,omitempty"`
 	Workdir string   `json:"workdir"`
 	Dirs    []string `json:"dirs"`
 	Files   []string `json:"files"`

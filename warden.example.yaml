@@ -62,10 +62,13 @@ prompt:
 #   paths:
 #     - ./team-skills
 
-# Extra paths the interactive TUI may access without a formal confirmation.
+# Interactive permissions. "open" (default) runs all tools without
+# confirmation; "guarded" asks for shell and non-allowlisted external paths.
+# Toggle in the TUI with Ctrl+G or /permissions open|guarded.
 # The active workdir, warden config/state dirs, engine XDG dirs, skill roots,
-# and paths supplied on the command line are already allowed automatically.
+# and paths supplied on the command line are allowed automatically.
 # permissions:
+#   mode: open
 #   allowed_paths:
 #     - /some/shared/reference
 

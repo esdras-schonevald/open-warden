@@ -1,13 +1,28 @@
 # Project state
 
-Last updated: 2026-12-19 (0.21.0 TUI interaction clicks and keyboard controls).
+Last updated: 2026-12-19 (0.22.0 open-by-default TUI permissions toggle).
 
 ## Current version
 
-`0.21.0` (tagged `v0.21.0`; the 0.13.0 external-integration evaluation remains a
+`0.22.0` (tagged `v0.22.0`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.22.0 — open-by-default TUI permissions with visible toggle
+
+- Interactive permissions are now a single session mode: `open` (default)
+  allows shell commands and external paths without confirmation; `guarded`
+  keeps the formal Confirm/Deny panels, allowlist auto-approvals and symlink
+  workdir guard.
+- The TUI shows the active mode prominently in the header (`PERMS OPEN` /
+  `PERMS GUARDED`) and sidebar, and toggles it with `Ctrl+G` or
+  `/permissions [open|guarded]`. `permissions.mode` in `warden.yaml`
+  configures the default for new sessions.
+- The workdir guard plugin receives the live mode update and skips prompts in
+  `open` mode; toggling to `guarded` re-enables the allowlist and symlink
+  checks without restarting the session. One-shot `run`/`agents` remain
+  auto-approved.
 
 ### 0.21.0 — reliable TUI interaction clicks and keyboard controls
 
@@ -453,6 +468,8 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.22.0: open/guarded permission mode defaults, config/state propagation,
+  TUI `/permissions` and `Ctrl+G` toggles, and guarded-mode allowlist tests.
 - 0.21.0: TUI question click hit-testing and keyboard confirmation/selection
   tests.
 - 0.20.1: skill discovery ignores repository root README.md.

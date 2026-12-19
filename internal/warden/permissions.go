@@ -19,8 +19,9 @@ type Allowlist struct {
 }
 
 // State returns the JSON-friendly snapshot shared with the engine plugin.
-func (a Allowlist) State(workdir string) engine.PermissionState {
+func (a Allowlist) State(workdir, mode string) engine.PermissionState {
 	return engine.PermissionState{
+		Mode:    NormalizePermissionMode(mode),
 		Workdir: workdir,
 		Dirs:    append([]string(nil), a.Dirs...),
 		Files:   append([]string(nil), a.Files...),

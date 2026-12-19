@@ -219,7 +219,7 @@ export default {
           if (typeof original !== "function" || original.__wardenWorkdirGuard) return;
           const wrapped = async (args, toolCtx) => {
             cached = loadState(cached);
-            if (!cached) return await original(args, toolCtx);
+            if (!cached || cached.mode !== "guarded") return await original(args, toolCtx);
             const rawPaths = extractPaths(lower, args);
             if (rawPaths.length === 0) return await original(args, toolCtx);
             const escapes = [];

@@ -642,20 +642,26 @@ func TestWorkdirAndShellCommands(t *testing.T) {
 	if !strings.Contains(view, sub) {
 		t.Fatalf("canonical workdir missing from view: %q", view)
 	}
-	if m.currentShellMode() != "ask" {
-		t.Fatalf("default shell mode = %q, want ask", m.currentShellMode())
+	if m.currentPermissionMode() != "open" {
+		t.Fatalf("default permission mode = %q, want open", m.currentPermissionMode())
 	}
-	m.command("/shell always")
-	if m.currentShellMode() != "always" || m.opts.Warden.ShellMode != "always" {
-		t.Fatalf("shell mode not toggled: %q opts=%q", m.currentShellMode(), m.opts.Warden.ShellMode)
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "PERMS OPEN") || !strings.Contains(view, "perms   open") {
+		t.Fatalf("permission mode not visible in view: %q", view)
 	}
-	m.command("/shell invalid")
-	if m.currentShellMode() != "always" {
-		t.Fatal("invalid shell mode changed state")
+	m.command("/permissions guarded")
+	if m.currentPermissionMode() != "guarded" || m.opts.Warden.PermissionMode != "guarded" {
+		t.Fatalf("permission mode not toggled: %q opts=%q", m.currentPermissionMode(), m.opts.Warden.PermissionMode)
 	}
-	m.command("/shell ask")
-	if m.currentShellMode() != "ask" {
-		t.Fatalf("shell mode not restored: %q", m.currentShellMode())
+	m.command("/permissions invalid")
+	if m.currentPermissionMode() != "guarded" {
+		t.Fatal("invalid permission mode changed state")
+	}
+	if _, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyCtrlG}); cmd != nil || m.currentPermissionMode() != "open" {
+		t.Fatalf("ctrl+g did not toggle permissions back to open: %q", m.currentPermissionMode())
+	}
+	m.command("/permissions guarded")
+	if m.currentPermissionMode() != "guarded" {
+		t.Fatalf("permission mode not restored: %q", m.currentPermissionMode())
 	}
 }
 

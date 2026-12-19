@@ -2,7 +2,7 @@
   <service name="download_url">
     <param name="host">github.com</param>
     <param name="protocol">https</param>
-    <param name="path">/esdras-schonevald/open-warden/releases/download/v0.21.0/Warden-0.21.0-x86_64.tar.gz</param>
-    <param name="filename">Warden-0.21.0-x86_64.tar.gz</param>
+    <param name="path">/esdras-schonevald/open-warden/releases/download/v0.22.0/Warden-0.22.0-x86_64.tar.gz</param>
+    <param name="filename">Warden-0.22.0-x86_64.tar.gz</param>
   </service>
 </services>
