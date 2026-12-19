@@ -136,7 +136,7 @@ docs-only decision without its own version bump).
 ### 0.15.2 — Git workflow aligned with upstream
 
 - Aligned `docs/GITFLOW.md` with Ensemble's upstream guide: PR-only merges,
-  no direct pushes to `main`, all Conventional Commit prefixes, optional issue
+  no direct pushes to `master`, all Conventional Commit prefixes, optional issue
   key in `<prefix>[(<key>)][!]: <title>` format, no agent metadata in commits,
   lightweight tags, local branch deletion after merge and removal of release
   instructions handled by GitHub Actions.

@@ -7,37 +7,37 @@
 
 ## 1. Overview
 
-We adopt a **lean** flow based on short-lived branches and PRs into `main`. We do
+We adopt a **lean** flow based on short-lived branches and PRs into `master`. We do
 not use classic gitflow (`develop` + `release/*` + `hotfix/*`): it adds ceremony
 without value for our team size.
 
 ```text
-main ──●────────────────●───────────────●──────────►
+master ──●────────────────●───────────────●──────────►
         \              / \             /
          ●──●──●──────●   ●──●──●─────●
         feat/...          fix/...
 ```
 
-- **`main`** is the only permanent, always-stable branch.
+- **`master`** is the only permanent, always-stable branch.
 - All work starts from a **short branch** (`<prefix>/...`, e.g. `feat/*`, `fix/*`,
   `docs/*`, `refactor/*`, `test/*`, `chore/*`, `perf/*`).
-- Work reaches `main` **only via PR**.
+- Work reaches `master` **only via PR**.
 - Each relevant change produces a **semver tag** (§3).
 
 ---
 
 ## 2. Step by step
 
-### 2.1 Update `main`
+### 2.1 Update `master`
 
 ```bash
-git checkout main
-git pull origin main
+git checkout master
+git pull origin master
 ```
 
 ### 2.2 Create the working branch
 
-From the **updated** `main`:
+From the **updated** `master`:
 
 ```bash
 git checkout -b feat/short-description   # new feature
@@ -67,7 +67,7 @@ Agent worktrees follow the same convention without a human choosing names:
 - **PR title:** the commit subject. **PR body:** the task description and test
   notes.
 - **Merge:** performed through the provider's PR merge; the work branch is
-  deleted after success. Agents never push directly to `main`.
+  deleted after success. Agents never push directly to `master`.
 - **SemVer is not used in branches or commits.** SemVer belongs to tags (§3);
   branches and commits use Conventional Commits.
 
@@ -114,7 +114,7 @@ Common prefixes: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `ci
 git push -u origin feat/short-description
 
 gh pr create \
-  --base main \
+  --base master \
   --title "feat(OW-123): short description" \
   --body "## What changed
 - ...
@@ -144,18 +144,18 @@ If there **is** a conflict, resolve locally:
 ```bash
 git checkout feat/short-description
 git fetch origin
-git rebase origin/main
+git rebase origin/master
 # resolve conflicts
 git add <files>
 git rebase --continue
 git push --force-with-lease
 ```
 
-### 2.7 Update local `main`
+### 2.7 Update local `master`
 
 ```bash
-git checkout main
-git pull origin main
+git checkout master
+git pull origin master
 git branch -d feat/short-description
 ```
 
@@ -190,7 +190,7 @@ Do not reserve version numbers: use the next free tag when the delivery ships
 
 **One release per tag.** Each published tag triggers the repository's GitHub
 Actions workflow; a release never moves. Publish only the tag, never push
-`main` directly:
+`master` directly:
 
 ```bash
 git describe --tags --abbrev=0
@@ -202,8 +202,8 @@ git push origin v0.21.0
 
 ## 4. Golden rules
 
-- **Never** commit directly to `main`.
-- **Never** push directly to `main`; only work branches and tags are pushed.
+- **Never** commit directly to `master`.
+- **Never** push directly to `master`; only work branches and tags are pushed.
 - **Never** commit secrets (`.env`, keys, tokens).
 - **Always** open a PR, even for small changes.
 - **Always** delete the branch after merge (`--delete-branch` and local
