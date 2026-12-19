@@ -597,14 +597,16 @@ func TestPermissionPanelButtonsQueueAndEscDeny(t *testing.T) {
 	if allowY < 0 || denyY < 0 {
 		t.Fatalf("permission click actions missing: %v", m.interactionClickRows)
 	}
-	// Typed text and Enter must never grant permission.
+	// Typed text must never grant permission; Enter is the keyboard confirm.
 	m.ta.SetValue("allow")
 	if cmd := m.submitInteraction(); cmd != nil || m.interaction == nil {
 		t.Fatal("typed text answered permission panel")
 	}
-	if _, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil || m.interaction == nil {
-		t.Fatal("enter answered permission panel")
+	if _, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyEnter}); cmd == nil || m.interaction != nil {
+		t.Fatal("enter did not confirm permission panel")
 	}
+	m.handleEvent(warden.SessionEvent{Kind: warden.EventInteraction, Interaction: first})
+	m.View()
 	second := &warden.Interaction{ID: "per_2", Kind: "permission", Title: "Second"}
 	m.handleEvent(warden.SessionEvent{Kind: warden.EventInteraction, Interaction: second})
 	if len(m.interactionQueue) != 1 || m.interactionQueue[0].ID != "per_2" {
@@ -654,5 +656,63 @@ func TestWorkdirAndShellCommands(t *testing.T) {
 	m.command("/shell ask")
 	if m.currentShellMode() != "ask" {
 		t.Fatalf("shell mode not restored: %q", m.currentShellMode())
+	}
+}
+
+func TestQuestionClickSelectsOptionThroughUpdate(t *testing.T) {
+	m := testModel(t)
+	m.session = &warden.Session{ID: "ses_test"}
+	m.messages = append(m.messages, message{role: roleUser, text: "question context"})
+	m.interactionClickRows = nil
+	m.handleEvent(warden.SessionEvent{Kind: warden.EventInteraction, Interaction: &warden.Interaction{
+		ID: "frm_click", Kind: "question", Title: "Language", Message: "Which language?",
+		AllowText: true,
+		Options: []warden.QuestionOption{
+			{Value: "Go", Label: "Go"},
+			{Value: "Rust", Label: "Rust"},
+		},
+	}})
+	view := ansi.Strip(m.View())
+	optionY := -1
+	for y, line := range strings.Split(view, "\n") {
+		if strings.Contains(line, "Rust") {
+			optionY = y
+			break
+		}
+	}
+	if optionY < 0 {
+		t.Fatalf("Rust option row not found: %q", view)
+	}
+	_, cmd := m.Update(tea.MouseMsg{X: 4, Y: optionY, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	if cmd == nil {
+		t.Fatal("option click did not produce a reply command")
+	}
+	if m.interaction != nil {
+		t.Fatalf("option click did not clear interaction: %+v", m.interaction)
+	}
+}
+
+func TestQuestionNumberKeysSelectOptionsWithFreeText(t *testing.T) {
+	m := testModel(t)
+	m.session = &warden.Session{ID: "ses_test"}
+	m.handleEvent(warden.SessionEvent{Kind: warden.EventInteraction, Interaction: &warden.Interaction{
+		ID: "frm_keys", Kind: "question", Title: "Language", AllowText: true,
+		Options: []warden.QuestionOption{{Value: "Go", Label: "Go"}, {Value: "Rust", Label: "Rust"}},
+	}})
+	m.ta.SetValue("typed text")
+	_, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
+	if cmd == nil || m.interaction != nil {
+		t.Fatal("number key did not select the question option")
+	}
+}
+
+func TestConfirmPanelEnterConfirms(t *testing.T) {
+	m := testModel(t)
+	m.session = &warden.Session{ID: "ses_test"}
+	m.handleEvent(warden.SessionEvent{Kind: warden.EventInteraction, Interaction: &warden.Interaction{
+		ID: "frm_confirm", Kind: "confirm", Title: "Confirmation", Message: "Proceed?",
+	}})
+	if _, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyEnter}); cmd == nil || m.interaction != nil {
+		t.Fatal("enter did not confirm confirm panel")
 	}
 }

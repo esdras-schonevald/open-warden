@@ -156,6 +156,7 @@ type Model struct {
 	interaction          *warden.Interaction
 	interactionQueue     []*warden.Interaction
 	interactionClickRows map[int]string
+	interactionBaseY     int
 	shellMode            string
 
 	session   *warden.Session
@@ -313,8 +314,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 	case tea.MouseMsg:
-		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
-			if m.jumpBarClicked(msg.Y) {
+		leftClick := (msg.Action == tea.MouseActionPress || msg.Action == tea.MouseActionRelease) &&
+			(msg.Button == tea.MouseButtonLeft || (msg.Action == tea.MouseActionRelease && msg.Button == tea.MouseButtonNone))
+		if leftClick {
+			if msg.Action == tea.MouseActionPress && m.jumpBarClicked(msg.Y) {
 				m.jumpToLatest()
 				return m, nil
 			}
@@ -507,19 +510,26 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.interaction != nil && m.interaction.Kind == "permission" && msg.String() == "esc" {
-		return m, m.answerPermission(false)
-	}
-	if m.interaction != nil && m.interaction.Kind == "question" && !m.interaction.AllowText {
+	if m.interaction != nil {
 		key := msg.String()
-		if key != "esc" && key != "ctrl+c" && key != "enter" && key != "f2" {
+		switch m.interaction.Kind {
+		case "permission":
+			if key == "enter" {
+				return m, m.answerPermission(true)
+			}
+			if key == "esc" {
+				return m, m.answerPermission(false)
+			}
+		case "question":
 			if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
 				idx := int(key[0] - '1')
 				if idx < len(m.interaction.Options) {
 					return m, m.answerInteractionOption(idx)
 				}
 			}
-			return m, nil
+			if !m.interaction.AllowText && key != "esc" && key != "ctrl+c" && key != "enter" && key != "f2" {
+				return m, nil
+			}
 		}
 	}
 	switch msg.String() {

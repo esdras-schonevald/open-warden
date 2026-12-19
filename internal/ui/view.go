@@ -150,6 +150,10 @@ func (m *Model) View() string {
 	}
 	header := m.headerView()
 	body := m.bodyView()
+	m.interactionBaseY = 0
+	if m.interaction != nil {
+		m.interactionBaseY = lineCount(header) + lineCount(body) + lineCount(m.inputStatus()) + 1
+	}
 	input := m.inputView()
 	footer := m.footerView()
 	return lipgloss.JoinVertical(lipgloss.Left, header, body, input, footer)
@@ -276,15 +280,15 @@ func (m *Model) inputView() string {
 
 func (m *Model) inputStatus() string {
 	if m.interaction != nil {
-		label := "question · click an option or type your answer · enter sends · esc interrupts"
+		label := "question · click an option, press 1-3, or type your answer · enter sends · esc interrupts"
 		switch {
 		case m.interaction.Kind == "permission":
-			label = "permission · click Confirm or Deny · esc denies"
+			label = "permission · Enter confirms · Esc denies · or click Confirm/Deny"
 			if n := len(m.interactionQueue); n > 0 {
 				label += fmt.Sprintf(" · %d queued", n)
 			}
 		case m.interaction.Kind == "confirm":
-			label = "confirm · click Confirm or press Enter · esc interrupts"
+			label = "confirm · Enter confirms · or click Confirm · esc interrupts"
 		case !m.interaction.AllowText:
 			label = "question · click an option or press 1-3 · esc interrupts"
 		}
@@ -796,6 +800,13 @@ func indent(s, prefix string) string {
 		lines[i] = prefix + lines[i]
 	}
 	return strings.Join(lines, "\n")
+}
+
+func lineCount(s string) int {
+	if s == "" {
+		return 0
+	}
+	return strings.Count(s, "\n") + 1
 }
 
 func padToHeight(s string, height int) string {

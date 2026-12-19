@@ -111,8 +111,8 @@ func (m *Model) interactionPanelLines() ([]string, []string) {
 			add("  "+styleDim.Render("path: ")+truncateOneLine(resource, max(1, width-12)), "")
 		}
 		add("", "")
-		add("  "+styleConfirm.Render("✓ Confirm"), "permission_allow")
-		add("  "+styleDeny.Render("✗ Deny"), "permission_deny")
+		add("  "+styleConfirm.Render("✓ Confirm (Enter)"), "permission_allow")
+		add("  "+styleDeny.Render("✗ Deny (Esc)"), "permission_deny")
 		return lines, actions
 	}
 	if inter.Kind == "confirm" {
@@ -125,7 +125,7 @@ func (m *Model) interactionPanelLines() ([]string, []string) {
 			add("  "+line, "")
 		}
 		add("", "")
-		add("  "+styleConfirm.Render("✓ Confirm"), "confirm")
+		add("  "+styleConfirm.Render("✓ Confirm (Enter)"), "confirm")
 		return lines, actions
 	}
 	title := strings.TrimSpace(inter.Title)
@@ -164,7 +164,10 @@ func (m *Model) interactionPanelLines() ([]string, []string) {
 func (m *Model) renderInteractionPanel() string {
 	lines, actions := m.interactionPanelLines()
 	m.interactionClickRows = map[int]string{}
-	baseY := m.vp.Height + 3 // header + body + input status + top border
+	baseY := m.interactionBaseY
+	if baseY == 0 {
+		baseY = m.vp.Height + 3 // header + body + input status + top border
+	}
 	for i, action := range actions {
 		if action != "" {
 			m.interactionClickRows[baseY+i] = action
