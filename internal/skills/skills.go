@@ -143,7 +143,7 @@ func Discover(roots []string) Result {
 					continue
 				}
 			case strings.HasSuffix(name, ".md"):
-				if name == "SKILL.md" {
+				if name == "SKILL.md" || strings.EqualFold(name, "README.md") {
 					continue
 				}
 				defaultName = strings.TrimSuffix(name, ".md")
