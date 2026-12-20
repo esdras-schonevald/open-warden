@@ -53,9 +53,12 @@ mode.
    or external requests to the formal TUI Confirm/Deny panel (the workdir
    guard also enforces symlink checks). One-shot `run`/`agents` remain
    auto-approved.
-7. On exit, the session is interrupted and deleted (unless `--keep-session`),
-   the engine server process group is terminated and the scoped config is
-   removed.
+7. On graceful exit, a persistent session is interrupted if active, compacted
+   through the engine compact endpoint, and kept with its local transcript and
+   config record; ephemeral sessions (including a second TUI in an already
+   locked workdir) are deleted. The engine server process group is terminated
+   and the scoped config is removed. Reopening a persistent workdir attaches
+   to the saved engine session instead of creating a new one.
 
 The one-shot and interactive paths share the gateway, limiter, state, registry,
 usage collector and economy policy, so they cannot drift on enforcement.
@@ -182,7 +185,9 @@ Compaction is deterministic so repeated requests keep a stable prefix. Modes are
   `/context` command. The recall MCP is optional and deferred.
 - `warden gc` prunes side files/index and top-level engine sessions older
   than a cutoff (via the engine CLI); `doctor` reports context/DB sizes and the
-  session count. The TUI transcript is in-memory and capped between turns.
+  session count. The TUI transcript is persisted per canonical workdir under
+  `<state dir>/sessions/` (atomic 0600 JSON records with per-directory locks)
+  and remains bounded in memory.
 - Temporary scoped engine configs: created with `0600` per run/session and
   removed on exit.
 
@@ -199,8 +204,9 @@ Compaction is deterministic so repeated requests keep a stable prefix. Modes are
   workdir, configured/CLI-supplied paths, warden/engine state directories and
   skill roots are allowlisted explicitly, and a workdir-guard plugin checks
   symlink escapes.
-- Interactive sessions are ephemeral by default to limit disk growth; one-shot
-  runs keep the existing behavior until GC (0.10.1).
+- Interactive sessions persist per canonical workdir with one active session
+  per directory and a per-workdir lock; `--ephemeral` keeps the old
+  delete-on-exit behavior. One-shot runs keep the existing GC behavior.
 
 ## Distribution
 

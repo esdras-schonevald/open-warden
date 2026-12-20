@@ -36,7 +36,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
-var version = "0.22.0"
+var version = "0.23.0"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -110,7 +110,9 @@ Usage:
   warden version
 
 Interactive flags:
-  --keep-session             keep the engine session after exit (default: delete)
+  --ephemeral                do not persist or resume the directory session
+  --permissions <mode>       override session permissions: open|guarded
+  --keep-session             deprecated; interactive sessions persist by default
   --no-logo                  hide the ASCII logo
 
 Common flags for run/agents/tui:
@@ -182,6 +184,7 @@ type runFlags struct {
 	imageModel    string
 	codeMode      string
 	noCodeMode    bool
+	permissions   string
 	skills        stringList
 	allowPaths    stringList
 }
@@ -228,6 +231,7 @@ func parseRunFlags(fs *flag.FlagSet) *runFlags {
 	fs.Var(&rf.skills, "skills", "extra skill root directory (repeatable)")
 	fs.Var(&rf.allowPaths, "allow-dir", "auto-allowed file or directory (repeatable)")
 	fs.Var(&rf.allowPaths, "allow-path", "auto-allowed file or directory (repeatable)")
+	fs.StringVar(&rf.permissions, "permissions", "", "interactive permissions: open|guarded")
 	return rf
 }
 
@@ -498,6 +502,13 @@ func applyOverrides(cfg *config.Config, rf *runFlags) error {
 			cfg.Permissions.AllowedPaths = append(cfg.Permissions.AllowedPaths, path)
 		}
 	}
+	if rf.permissions != "" {
+		mode := strings.ToLower(strings.TrimSpace(rf.permissions))
+		if mode != "open" && mode != "guarded" {
+			return fmt.Errorf("invalid --permissions mode %q (use open or guarded)", rf.permissions)
+		}
+		cfg.Permissions.Mode = mode
+	}
 	return nil
 }
 
@@ -577,8 +588,9 @@ func cmdTUI(args []string) int {
 	fs.SetOutput(os.Stderr)
 	fs.Usage = usageText
 	rf := parseRunFlags(fs)
-	var keepSession, noLogo bool
-	fs.BoolVar(&keepSession, "keep-session", false, "keep the engine session after exit")
+	var keepSession, noLogo, ephemeral bool
+	fs.BoolVar(&keepSession, "keep-session", false, "deprecated: sessions persist by default")
+	fs.BoolVar(&ephemeral, "ephemeral", false, "do not persist or resume the project session")
 	fs.BoolVar(&noLogo, "no-logo", false, "hide the ASCII logo")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -586,6 +598,11 @@ func cmdTUI(args []string) int {
 		}
 		return 2
 	}
+	visited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	explicitModel := visited["model"] || visited["m"]
+	explicitBudget := visited["budget"] || visited["b"]
+	explicitPermissions := visited["permissions"]
 	if len(fs.Args()) > 0 {
 		return fail(fmt.Errorf("interactive mode takes no prompt argument; type it in the interface"))
 	}
@@ -621,6 +638,9 @@ func cmdTUI(args []string) int {
 	addAllowed(resolveConfigPath(rf.config))
 	addAllowed(rf.workdir)
 	addAllowed(rf.apiKeyFile)
+	if explicitBudget {
+		cfg.Budget = rf.budget
+	}
 	if err := applyImageModel(cfg, rf.imageModel); err != nil {
 		return fail(err)
 	}
@@ -693,12 +713,16 @@ func cmdTUI(args []string) int {
 	defer stop()
 
 	opts := ui.Options{
-		Runner:  runner,
-		Cfg:     cfg,
-		Gateway: gw,
-		Version: version,
-		Logo:    !noLogo,
-		Context: ctx,
+		Runner:              runner,
+		Cfg:                 cfg,
+		Gateway:             gw,
+		Version:             version,
+		Logo:                !noLogo,
+		Context:             ctx,
+		Ephemeral:           ephemeral,
+		ExplicitModel:       explicitModel,
+		ExplicitBudget:      explicitBudget,
+		ExplicitPermissions: explicitPermissions,
 		Warden: warden.Options{
 			Agent:       rf.agent,
 			Model:       rf.model,
@@ -706,6 +730,7 @@ func cmdTUI(args []string) int {
 			Budget:      rf.budget,
 			Workdir:     rf.workdir,
 			KeepSession: keepSession,
+			Ephemeral:   ephemeral,
 		},
 	}
 	if err := ui.Run(ctx, opts); err != nil {

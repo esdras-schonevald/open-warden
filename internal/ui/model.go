@@ -20,19 +20,24 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/economy"
 	"github.com/esdras-schonevald/open-warden/internal/gateway"
 	"github.com/esdras-schonevald/open-warden/internal/skills"
+	"github.com/esdras-schonevald/open-warden/internal/state"
 	"github.com/esdras-schonevald/open-warden/internal/update"
 	"github.com/esdras-schonevald/open-warden/internal/warden"
 )
 
 // Options configure the interactive interface.
 type Options struct {
-	Runner  *warden.Runner
-	Cfg     *config.Config
-	Gateway *gateway.Server
-	Warden  warden.Options
-	Version string
-	Logo    bool
-	Context context.Context
+	Runner              *warden.Runner
+	Cfg                 *config.Config
+	Gateway             *gateway.Server
+	Warden              warden.Options
+	Version             string
+	Logo                bool
+	Context             context.Context
+	Ephemeral           bool
+	ExplicitModel       bool
+	ExplicitBudget      bool
+	ExplicitPermissions bool
 }
 
 type role int
@@ -76,8 +81,9 @@ type sentMsg struct {
 	queued []queuedPrompt
 }
 type workdirMsg struct {
-	dir string
-	err error
+	dir      string
+	err      error
+	newStore *state.SessionStore
 }
 type interruptMsg struct{ err error }
 type commandDoneMsg struct {
@@ -159,12 +165,14 @@ type Model struct {
 	interactionBaseY     int
 	permissionMode       string
 
-	session   *warden.Session
-	starting  bool
-	streaming bool
-	status    string
-	errText   string
-	canRetry  bool
+	session    *warden.Session
+	store      *state.SessionStore
+	persistent bool
+	starting   bool
+	streaming  bool
+	status     string
+	errText    string
+	canRetry   bool
 
 	snap warden.Snapshot
 	gw   gateway.Stats
@@ -251,6 +259,10 @@ func Run(ctx context.Context, opts Options) error {
 	// size. A real WindowSizeMsg overrides this immediately.
 	m.width, m.height, m.ready = 80, 24, true
 	m.resize()
+	if err := m.bootstrapPersistence(); err != nil {
+		m.releasePersistence()
+		return err
+	}
 	if path := os.Getenv("WARDEN_TUI_DEBUG"); path != "" {
 		if f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
 			m.debug = f
@@ -267,9 +279,18 @@ func Run(ctx context.Context, opts Options) error {
 
 func (m *Model) close() {
 	if m.session != nil {
+		if m.persistent {
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			if err := m.session.PrepareExit(ctx); err != nil {
+				m.dbg("exit compaction: %v", err)
+			}
+			cancel()
+			m.persistSession()
+		}
 		_ = m.session.Close()
 		m.session = nil
 	}
+	m.releasePersistence()
 	if m.debug != nil {
 		_ = m.debug.Close()
 		m.debug = nil
@@ -287,6 +308,9 @@ func (m *Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{tick(), m.updateCmd(false)}
 	if cmd := m.balanceCmd(m.currentModel()); cmd != nil {
 		cmds = append(cmds, cmd)
+	}
+	if m.session != nil {
+		cmds = append(cmds, waitEvent(m.session.Events()))
 	}
 	return tea.Batch(cmds...)
 }
@@ -340,6 +364,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.agentMode = msg.mode
 		m.opts.Warden.AgentMode = msg.mode
+		m.persistSession()
 		m.addNotice(agentModeNotice(msg.mode))
 		return m, nil
 	case sessionStartedMsg:
@@ -357,6 +382,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.streaming = true
 		m.status = "streaming"
 		m.canRetry = false
+		m.persistSession()
 		return m, waitEvent(m.session.Events())
 	case sentMsg:
 		if msg.err != nil {
@@ -390,6 +416,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if msg.text != "" {
 			m.addNotice(msg.text)
 		}
+		m.persistSession()
 		return m, nil
 	case workdirMsg:
 		if msg.err != nil {
@@ -398,6 +425,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.opts.Warden.Workdir = msg.dir
 		m.snap.Workdir = msg.dir
+		if m.store != nil && msg.newStore != nil {
+			old := m.store
+			_ = old.Remove()
+			_ = old.Unlock()
+			m.store = msg.newStore
+			m.persistSession()
+		}
 		m.addNotice("workdir set to " + msg.dir)
 		return m, nil
 	case eventMsg:
@@ -414,6 +448,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.handleEvent(msg.ev)
 		m.refresh()
+		if isTerminalEvent(msg.ev.Kind) || msg.ev.Kind == warden.EventNotice {
+			m.persistSession()
+		}
 		cmds := []tea.Cmd{waitEvent(m.session.Events())}
 		if !m.streaming && len(m.queue) > 0 && m.session != nil {
 			if cmd := m.startQueuedTurn(); cmd != nil {
@@ -848,16 +885,53 @@ func (m *Model) command(line string) tea.Cmd {
 			m.addNotice("wait for the current turn to finish before switching workdir")
 			return nil
 		}
+		canonical, err := warden.NormalizeWorkdir(warden.ResolvePath(arg, m.currentWorkdir()), m.currentWorkdir())
+		if err != nil {
+			m.addError("workdir: " + err.Error())
+			return nil
+		}
 		if m.session == nil {
-			canonical, err := warden.NormalizeWorkdir(warden.ResolvePath(arg, m.currentWorkdir()), m.currentWorkdir())
-			if err != nil {
-				m.addError("workdir: " + err.Error())
-				return nil
+			if m.store != nil {
+				targetStore := state.NewSessionStore(m.opts.Cfg.StateFile, canonical)
+				if has, _ := targetStore.HasRecord(); has {
+					m.addNotice("workdir refused: destination already has a persisted session")
+					return nil
+				}
+				locked, err := targetStore.Lock()
+				if err != nil {
+					m.addError("workdir: " + err.Error())
+					return nil
+				}
+				if !locked {
+					m.addNotice("workdir refused: destination is in use by another TUI")
+					return nil
+				}
+				old := m.store
+				_ = old.Remove()
+				_ = old.Unlock()
+				m.store = targetStore
 			}
 			m.opts.Warden.Workdir = canonical
 			m.snap.Workdir = canonical
 			m.addNotice("workdir set to " + canonical)
 			return nil
+		}
+		var targetStore *state.SessionStore
+		if m.store != nil {
+			targetStore = state.NewSessionStore(m.opts.Cfg.StateFile, canonical)
+			if has, _ := targetStore.HasRecord(); has {
+				m.addNotice("workdir refused: destination already has a persisted session")
+				return nil
+			}
+			locked, err := targetStore.Lock()
+			if err != nil {
+				m.addError("workdir: " + err.Error())
+				return nil
+			}
+			if !locked {
+				m.addNotice("workdir refused: destination is in use by another TUI")
+				return nil
+			}
 		}
 		sess := m.session
 		base := m.opts.Context
@@ -865,8 +939,12 @@ func (m *Model) command(line string) tea.Cmd {
 			base = context.Background()
 		}
 		return func() tea.Msg {
-			dir, err := sess.MoveWorkdir(base, arg)
-			return workdirMsg{dir: dir, err: err}
+			dir, err := sess.MoveWorkdir(base, canonical)
+			if err != nil && targetStore != nil {
+				_ = targetStore.Unlock()
+				targetStore = nil
+			}
+			return workdirMsg{dir: dir, err: err, newStore: targetStore}
 		}
 	case "/permissions", "/guard":
 		mode := strings.ToLower(strings.TrimSpace(arg))
@@ -914,6 +992,7 @@ func (m *Model) command(line string) tea.Cmd {
 		m.baseBudget = v
 		m.opts.Warden.Budget = v
 		m.applyEffectiveBudget()
+		m.persistSession()
 		m.addNotice(fmt.Sprintf("budget set to $%.2f (limit %s $%.2f)", v, m.limitSource(), m.budget()))
 		return nil
 	case "/update":
@@ -937,6 +1016,9 @@ func (m *Model) command(line string) tea.Cmd {
 	case "/new":
 		old := m.session
 		m.session = nil
+		if m.store != nil {
+			_ = m.store.Remove()
+		}
 		m.pendingAgentMode = ""
 		m.interactionQueue = nil
 		m.clearInteraction()
@@ -949,7 +1031,7 @@ func (m *Model) command(line string) tea.Cmd {
 		m.render()
 		if old != nil {
 			return func() tea.Msg {
-				_ = old.Close()
+				_ = old.DeleteAndClose()
 				return commandDoneMsg{text: "new session"}
 			}
 		}
@@ -1393,6 +1475,7 @@ func (m *Model) setPermissionMode(mode string) error {
 	}
 	m.permissionMode = mode
 	m.opts.Warden.PermissionMode = mode
+	m.persistSession()
 	return nil
 }
 

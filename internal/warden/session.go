@@ -176,12 +176,36 @@ type Session struct {
 	turnStarted    int64
 	lastEvent      time.Time
 	streamRetry    time.Duration
+	terminalSeq    int
 	closed         bool
 	wg             sync.WaitGroup
 }
 
+// ErrSessionNotFound reports that a resumed session no longer exists in the engine.
+var ErrSessionNotFound = errors.New("engine session not found")
+
+// SessionWorkdir resolves the canonical workdir used as the interactive
+// session key for the given options.
+func (r *Runner) SessionWorkdir(opts Options) (string, error) {
+	spec, _ := r.Cfg.Agent(opts.Agent)
+	return NormalizeWorkdir(firstNonEmpty(opts.Workdir, spec.Workdir, "."), ".")
+}
+
 // StartSession starts a private engine server and creates a session.
 func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, error) {
+	return r.startSession(parent, opts, "")
+}
+
+// ResumeSession starts a private engine server and attaches to an existing
+// persisted engine session instead of creating a new one.
+func (r *Runner) ResumeSession(parent context.Context, opts Options, sessionID string) (*Session, error) {
+	if strings.TrimSpace(sessionID) == "" {
+		return nil, errors.New("resume session: missing session id")
+	}
+	return r.startSession(parent, opts, sessionID)
+}
+
+func (r *Runner) startSession(parent context.Context, opts Options, resumeID string) (*Session, error) {
 	if r.GatewayURL == "" {
 		return nil, errors.New("interactive session requires the request gateway")
 	}
@@ -202,7 +226,8 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 	if m, _, _, err := r.admission(chain, r.estimateTokens("")); err == nil && m != "" {
 		primary = m
 	}
-	workdir, err := NormalizeWorkdir(firstNonEmpty(opts.Workdir, spec.Workdir, "."), ".")
+	_ = spec
+	workdir, err := r.SessionWorkdir(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -235,29 +260,51 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 		cancel()
 		return nil, err
 	}
-	id, err := srv.CreateSession(sctx, "open-warden")
-	if err != nil {
-		_ = srv.Close()
-		cleanup()
-		cancel()
-		return nil, err
+	id := resumeID
+	resuming := resumeID != ""
+	if resuming {
+		exists, err := srv.SessionExists(sctx, id)
+		if err != nil {
+			_ = srv.Close()
+			cleanup()
+			cancel()
+			return nil, fmt.Errorf("check session: %w", err)
+		}
+		if !exists {
+			_ = srv.Close()
+			cleanup()
+			cancel()
+			return nil, ErrSessionNotFound
+		}
+	} else {
+		id, err = srv.CreateSession(sctx, "open-warden")
+		if err != nil {
+			_ = srv.Close()
+			cleanup()
+			cancel()
+			return nil, err
+		}
 	}
 	pid, mid := modelParts(registry.EngineRef(primary))
 	if err := srv.SetModel(sctx, id, pid, mid); err != nil {
-		_ = srv.DeleteSession(sctx, id)
+		if !resuming {
+			_ = srv.DeleteSession(sctx, id)
+		}
 		_ = srv.Close()
 		cleanup()
 		cancel()
 		return nil, err
 	}
 	agent := normalizeAgentMode(opts.AgentMode)
-	if agent == "plan" {
+	if resuming || agent == "plan" {
 		if err := srv.SwitchAgent(sctx, id, agent); err != nil {
-			_ = srv.DeleteSession(sctx, id)
+			if !resuming {
+				_ = srv.DeleteSession(sctx, id)
+			}
 			_ = srv.Close()
 			cleanup()
 			cancel()
-			return nil, fmt.Errorf("select plan agent: %w", err)
+			return nil, fmt.Errorf("select %s agent: %w", agent, err)
 		}
 	}
 	budget := opts.Budget
@@ -277,7 +324,7 @@ func (r *Runner) StartSession(parent context.Context, opts Options) (*Session, e
 		server:         srv,
 		cleanup:        cleanup,
 		chain:          chain,
-		ephemeral:      !opts.KeepSession,
+		ephemeral:      opts.Ephemeral,
 		ctx:            sctx,
 		cancel:         cancel,
 		events:         make(chan SessionEvent, 256),
@@ -876,6 +923,92 @@ func (s *Session) GatewayStats(gw *gateway.Server) gateway.Stats {
 	return gw.Stats()
 }
 
+// PrepareExit waits for an active turn to stop and requests native session
+// compaction. It is a no-op for ephemeral sessions; callers close the session
+// afterwards.
+func (s *Session) PrepareExit(ctx context.Context) error {
+	if s.ephemeral {
+		return nil
+	}
+	s.mu.Lock()
+	id := s.ID
+	closed := s.closed
+	status := s.status
+	seq := s.terminalSeq
+	s.mu.Unlock()
+	if closed || id == "" {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	busy := status == "streaming"
+	if !busy {
+		if state, err := s.server.SessionStatus(ctx, id); err == nil && state.Busy {
+			busy = true
+		}
+	}
+	if busy {
+		_ = s.server.Interrupt(ctx, id)
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if state, err := s.server.SessionStatus(ctx, id); err == nil && !state.Busy {
+				break
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}
+	s.mu.Lock()
+	seq = s.terminalSeq
+	s.mu.Unlock()
+	if err := s.server.CompactSession(ctx, id); err != nil {
+		return err
+	}
+	for {
+		s.mu.Lock()
+		done := s.terminalSeq > seq
+		status := s.status
+		s.mu.Unlock()
+		if done {
+			if status == "error" {
+				return errors.New("engine compaction failed")
+			}
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// DeleteAndClose interrupts the turn, deletes the engine session and stops the
+// engine server. It is used by /new, which replaces the active session without
+// compacting it.
+func (s *Session) DeleteAndClose() error {
+	s.mu.Lock()
+	id := s.ID
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if id != "" {
+		_ = s.server.Interrupt(ctx, id)
+		_ = s.server.DeleteSession(ctx, id)
+	}
+	cancel()
+	return s.Close()
+}
+
 // Close interrupts the turn, removes the ephemeral session and stops the
 // engine server.
 func (s *Session) Close() error {
@@ -1048,6 +1181,7 @@ func (s *Session) completeTurn(status string, ev SessionEvent) bool {
 	}
 	s.status = status
 	s.awaitingStart = false
+	s.terminalSeq++
 	s.mu.Unlock()
 	if s.Runner != nil {
 		s.RefreshUsage()
@@ -1359,6 +1493,8 @@ func (s *Session) handle(ev engineserver.Event) {
 		s.emit(SessionEvent{Kind: EventInteractionResolved, FormID: d.ID, Text: "cancelled"})
 	case "session.compaction.started", "session.compaction.ended":
 		s.emit(SessionEvent{Kind: EventNotice, Text: "context compaction " + strings.TrimPrefix(ev.Type, "session.compaction.")})
+	case "session.compaction.failed":
+		s.emit(SessionEvent{Kind: EventNotice, Text: "context compaction failed"})
 	}
 }
 
