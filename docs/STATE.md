@@ -1,15 +1,15 @@
 # Project state
 
-Last updated: 2026-12-20 (visual change review implementation; 0.23.0 remains the current released version).
+Last updated: 2026-12-20 (0.24.0 visual change review).
 
 ## Current version
 
-`0.23.0` (tagged `v0.23.0`; the 0.13.0 external-integration evaluation remains a
+`0.24.0` (tagged `v0.24.0`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
 
-### Unreleased — visual change review
+### 0.24.0 — visual change review
 
 - Added the TUI-only `review_changes` interactive tool and full-screen local
   review mode. One turn can present multiple rounds of at most five code files
@@ -538,7 +538,7 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
-- Visual change review (unreleased): review-package unit and real-git tests
+- 0.24.0: visual change review — review-package unit and real-git tests
   for input/path validation, classification, lexicographic round split,
   non-code placement, diagram provider precedence/agent fallback/failure,
   binary/rename/deletion diffs, multi-round messages/outcomes, workdir subdir
@@ -627,8 +627,7 @@ bump for this decision.
 
 ## Next
 
-Ship the visual change review delivery (commit/PR/release per Gitflow and
-user confirmation), then publish the OBS `home:` repository for `warden` so
+Publish the OBS `home:` repository for `warden` so
 `sudo zypper install warden` works by name (requires an OBS account/credentials);
 the RPM and recipe are already built. It takes the next free tag when it ships. Then revisit an optional external
 Headroom/ContextMode passthrough using the by-tool data. There is no stable 1.0

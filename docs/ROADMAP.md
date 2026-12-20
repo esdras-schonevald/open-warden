@@ -70,8 +70,8 @@ release only while the mistake is still fresh, and record the correction in
 | 0.21.0 | TUI interaction click reliability + keyboard controls (Enter confirm, Esc deny, number-key option selection) | 2.5.1 | $0.20 | done |
 | 0.22.0 | Open-by-default interactive permissions with visible header/sidebar badge and Ctrl+G / /permissions open|guarded toggle | 2.5.1 | $0.25 | done |
 | 0.23.0 | Persistent per-workdir TUI sessions: local transcript/config, locks, exit compaction, automatic resume, --ephemeral, /new and /workdir rekeying | 2.5.1 | $1.00 | done |
-| next | Visual change review: TUI `review_changes` diagram + compact diff + optional comment + single Commit, current-implementation hunk-isolated multi-round commits, continuation failure recovery | 2.5.1 | $1.00 | implemented |
-| — | Distribution B2: publish the OBS `home:` repo so `zypper install warden` works by name (requires OBS account) | 2.5.1 | $0.50 | planned |
+| 0.24.0 | Visual change review: TUI `review_changes` diagram + compact diff + optional comment + single Commit, current-implementation hunk-isolated multi-round commits, continuation failure recovery | 2.5.1 | $1.00 | done |
+| next | Distribution B2: publish the OBS `home:` repo so `zypper install warden` works by name (requires OBS account) | 2.5.1 | $0.50 | next |
 
 Version numbers in the first column are historical except `next`, which
 takes the next free tag when the work ships.
