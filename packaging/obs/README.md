@@ -17,7 +17,7 @@ cp /path/to/open-warden/packaging/obs/{warden.spec,_service} warden/
 cp /path/to/open-warden/packaging/rpm/{warden-wrapper.sh,warden.desktop,warden.png,ENGINE-NOTICE} warden/
 cd warden
 osc add ./*
-osc commit -m "warden 0.23.0"
+osc commit -m "warden 0.24.0"
 ```
 
 Add `openSUSE_Tumbleweed` (and any other target) to the package repositories in
@@ -37,8 +37,8 @@ OBS signs the RPM; no `--no-gpg-checks` is needed.
 The GitHub release also carries an unsigned RPM built from the same payload:
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.23.0/warden-0.23.0-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.23.0-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.24.0/warden-0.24.0-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.24.0-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 

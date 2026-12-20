@@ -21,6 +21,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/policy"
 	"github.com/esdras-schonevald/open-warden/internal/registry"
 	"github.com/esdras-schonevald/open-warden/internal/report"
+	"github.com/esdras-schonevald/open-warden/internal/review"
 	"github.com/esdras-schonevald/open-warden/internal/skills"
 	"github.com/esdras-schonevald/open-warden/internal/state"
 	"github.com/esdras-schonevald/open-warden/internal/usage"
@@ -73,6 +74,9 @@ type Runner struct {
 	// APIKey overrides the credential of the selected model's provider only.
 	APIKey         string
 	APIKeyProvider string
+	// ReviewProvider optionally supplies deterministic diagram data for
+	// visual-change reviews; nil uses the unavailable provider (agent fallback).
+	ReviewProvider review.DiagramProvider
 }
 
 // CustomRun describes an ephemeral OpenAI-compatible provider.

@@ -148,6 +148,9 @@ func (m *Model) View() string {
 		return lipgloss.Place(max(1, m.width), max(1, m.height),
 			lipgloss.Center, lipgloss.Center, "terminal too small (minimum 60x15)")
 	}
+	if m.reviewActive() {
+		return m.reviewView()
+	}
 	header := m.headerView()
 	body := m.bodyView()
 	m.interactionBaseY = 0
@@ -289,6 +292,8 @@ func (m *Model) inputStatus() string {
 			}
 		case m.interaction.Kind == "confirm":
 			label = "confirm · Enter confirms · or click Confirm · esc interrupts"
+		case m.interaction.Kind == "review_changes":
+			label = "review · Enter or click Commit commits · esc interrupts"
 		case !m.interaction.AllowText:
 			label = "question · click an option or press 1-3 · esc interrupts"
 		}

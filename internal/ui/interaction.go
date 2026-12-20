@@ -23,6 +23,7 @@ func (m *Model) clearInteraction() {
 	}
 	m.interaction = nil
 	m.interactionClickRows = nil
+	m.resetReviewUI()
 	m.ta.Reset()
 	m.ta.SetHeight(inputMin)
 	m.ta.Focus()
@@ -58,6 +59,10 @@ func (m *Model) showInteraction(inter *warden.Interaction) {
 	}
 	m.interaction = inter
 	m.interactionClickRows = nil
+	m.resetReviewUI()
+	if inter.Kind == "review_changes" {
+		m.reviewPendingForm = ""
+	}
 	m.ta.Reset()
 	if inter.Kind == "question" && inter.AllowText {
 		m.ta.SetHeight(1)
@@ -93,6 +98,9 @@ func (m *Model) interactionPanelLines() ([]string, []string) {
 	add := func(line, action string) {
 		lines = append(lines, line)
 		actions = append(actions, action)
+	}
+	if inter.Kind == "review_changes" {
+		return nil, nil
 	}
 	if inter.Kind == "permission" {
 		title := strings.TrimSpace(inter.Title)
@@ -192,6 +200,8 @@ func (m *Model) handleInteractionClick(x, y int) (tea.Cmd, bool) {
 		return m.answerPermission(false), true
 	case action == "confirm":
 		return m.confirmInteraction(), true
+	case action == "review_commit":
+		return m.startReviewCommit(), true
 	case strings.HasPrefix(action, "option:"):
 		idx, err := strconv.Atoi(strings.TrimPrefix(action, "option:"))
 		if err != nil || idx < 0 || idx >= len(m.interaction.Options) {

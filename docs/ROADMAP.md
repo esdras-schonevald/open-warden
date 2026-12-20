@@ -70,6 +70,7 @@ release only while the mistake is still fresh, and record the correction in
 | 0.21.0 | TUI interaction click reliability + keyboard controls (Enter confirm, Esc deny, number-key option selection) | 2.5.1 | $0.20 | done |
 | 0.22.0 | Open-by-default interactive permissions with visible header/sidebar badge and Ctrl+G / /permissions open|guarded toggle | 2.5.1 | $0.25 | done |
 | 0.23.0 | Persistent per-workdir TUI sessions: local transcript/config, locks, exit compaction, automatic resume, --ephemeral, /new and /workdir rekeying | 2.5.1 | $1.00 | done |
+| 0.24.0 | Visual change review: TUI `review_changes` diagram + compact diff + optional comment + single Commit, current-implementation hunk-isolated multi-round commits, continuation failure recovery | 2.5.1 | $1.00 | done |
 | next | Distribution B2: publish the OBS `home:` repo so `zypper install warden` works by name (requires OBS account) | 2.5.1 | $0.50 | next |
 
 Version numbers in the first column are historical except `next`, which
@@ -157,6 +158,38 @@ another US$ 1.00 envelope.
 4. Config validation rejects ambiguous/incomplete servers; unit tests cover the
    mapping and engine config injection.
 5. Playwright is documented as an example only; Node/Chromium are not bundled.
+
+## Visual change review acceptance criteria
+
+1. `review_changes` is available only in interactive TUI sessions through the
+   form/interaction bridge; invalid input, non-git workdirs, no changes and
+   concurrent reviews return structured error envelopes with `continue: false`.
+2. A round contains at most five code files sorted lexicographically by path;
+   non-code files consume no slots and attach to round one; multi-round commits
+   use `<commit_message> (round i/n)` and only the final successful result
+   returns `continue: true`.
+3. The full-screen review contains only the diagram area (OO class boxes/edges,
+   applicable languages, detailed new classes, muted name-only related existing
+   classes, compact unrepresented-files list), the modified-code diff (new
+   files excluded, zero context, red `-` / green `+`, two columns at >=100
+   columns, single column below with no silent clipping, binary/rename/deletion
+   handling), optional comment, optional error and one Commit action.
+4. Only current-implementation files/hunks are committed using temporary-index
+   patch isolation; unrelated staged/unstaged work and same-file pre-existing
+   edits are preserved, and overlapping ambiguity blocks with
+   `hunk_isolation_failed` without whole-file fallback. Worktree/index/HEAD
+   changes after presentation return `review_stale`; hook/git failures return
+   `commit_failed` while keeping the screen open for retry; cancellation keeps
+   already-committed rounds and commits nothing pending.
+5. Deterministic diagram providers stay behind `DiagramProvider` with agent
+   fallback and non-blocking failure notices; invalid/unsupported provider
+   output falls back as contracted. The tree-sitter spike documented CGO as a
+   blocker under `CGO_ENABLED=0`, so v1 ships the fallback path.
+6. If final continuation delivery fails after commits succeed, Warden records
+   `continuation_delivery_failed` with `continue: false`, `review_id`,
+   `all_rounds_committed: true`, `commits`, `recovery_required: true`, persists
+   the state for recovery, and never rolls back/duplicates commits or reports
+   `continue: true` as delivered.
 
 ## Open decisions
 

@@ -182,6 +182,123 @@ export default {
           };
         },
       });
+
+      tools.add({
+        name: "review_changes",
+        options: { codemode: false },
+        description: [
+          "Open Warden's local post-implementation review screen in TUI sessions.",
+          "Shows the diagram of new OO classes/relationships, a compact diff of modified code files, an optional short comment, and one Commit button.",
+          "commit_message is required; the review commits only current-implementation files/hunks in rounds of at most five code files, then returns continuation permission after the final round commits.",
+          "Unavailable outside interactive TUI sessions.",
+        ].join(" "),
+        input: {
+          type: "object",
+          properties: {
+            commit_message: {
+              description: "Required commit message string (1..500 characters after trimming). Multi-round commits get a round suffix.",
+            },
+            comment: {
+              description: "Optional short comment string shown on the review screen (max 1000 characters).",
+            },
+            diagram: {
+              description: "Optional agent-generated fallback diagram object (languages, classes, relationships).",
+            },
+          },
+          additionalProperties: true,
+        },
+        output: {
+          type: "object",
+          properties: {
+            status: { type: "string" },
+            continue: { type: "boolean" },
+            code: { type: "string" },
+            message: { type: "string" },
+            commits: { type: "array" },
+            details: { type: "object" },
+          },
+          additionalProperties: true,
+        },
+        execute: async (args, toolCtx) => {
+          const sessionID = toolCtx.sessionID;
+          const created = unwrapData(await ctx.session.form.create({
+            sessionID,
+            title: "Review changes",
+            metadata: { kind: "review_changes", input: args || {} },
+            fields: [{
+              key: "review",
+              title: "Review",
+              description: "",
+              type: "string",
+              required: false,
+              custom: false,
+            }],
+          }));
+          if (!created || !created.id) {
+            throw new Error("Review screen could not be created");
+          }
+          const signal = toolCtx.signal;
+          const cancelledResult = () => ({
+            status: "error",
+            continue: false,
+            code: "review_cancelled",
+            message: "Review cancelled by user or session interrupt.",
+          });
+          let result;
+          for (;;) {
+            let detail;
+            try {
+              detail = unwrapData(await ctx.session.form.get({ sessionID, formID: created.id }));
+            } catch (err) {
+              if (signal && signal.aborted) {
+                try {
+                  await ctx.session.form.cancel({ sessionID, formID: created.id, message: "cancelled" });
+                } catch {}
+                result = cancelledResult();
+                break;
+              }
+              throw err;
+            }
+            const state = detail && detail.state ? detail.state : undefined;
+            if (state && state.status === "answered") {
+              const raw = answerText(state.answer ? state.answer.review : "");
+              try {
+                result = JSON.parse(raw);
+              } catch {
+                throw new Error("Review screen returned an invalid result");
+              }
+              break;
+            }
+            if (state && state.status === "cancelled") {
+              const msg = state.message || "";
+              try {
+                result = JSON.parse(msg);
+              } catch {
+                result = {
+                  status: "error",
+                  continue: false,
+                  code: "review_cancelled",
+                  message: msg || "Review cancelled by user or session interrupt.",
+                };
+              }
+              break;
+            }
+            if (signal && signal.aborted) {
+              try {
+                await ctx.session.form.cancel({ sessionID, formID: created.id, message: "cancelled" });
+              } catch {}
+              result = cancelledResult();
+              break;
+            }
+            await sleep(100);
+          }
+          return {
+            output: result,
+            content: JSON.stringify(result),
+            metadata: result,
+          };
+        },
+      });
     });
   },
 };

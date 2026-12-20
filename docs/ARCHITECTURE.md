@@ -18,6 +18,7 @@ CLI (cmd/open-warden)
 │                                   ├─ engineserver (engine serve, HTTP + SSE)
 │                                   ├─ gateway (loopback request proxy)
 │                                   ├─ limiter / budget watcher
+│                                   ├─ review (baseline, rounds, diff, git isolation)
 │                                   └─ usage collector
 └─ models / providers / doctor / report / validate
 ```
@@ -59,6 +60,21 @@ mode.
    locked workdir) are deleted. The engine server process group is terminated
    and the scoped config is removed. Reopening a persistent workdir attaches
    to the saved engine session instead of creating a new one.
+8. The interactive plugin also exposes `review_changes`. `Session.Send`
+   snapshots the git worktree, index and HEAD as the turn baseline. When the
+   agent opens a review, `internal/review` computes the baseline-to-worktree
+   delta, builds lexicographic code-file rounds (at most five, non-code files
+   in round one), resolves the diagram (deterministic `DiagramProvider` first,
+   then the agent fallback, otherwise a non-blocking failure notice) and emits
+   a `review_changes` interaction for the full-screen TUI review. Commit uses
+   a temporary index and isolated baseline patch with three-way apply, commits
+   only the round's implementation hunks, and synchronizes the real index only
+   for committed paths so pre-existing staged/unstaged work stays untouched.
+   Ambiguous isolation returns `hunk_isolation_failed`; stale worktree/index/
+   HEAD state returns `review_stale`; commit failures keep the screen open for
+   retry. Only the successful final `review_changes` result carries
+   `continue: true`; failed post-commit delivery is persisted as
+   `continuation_delivery_failed` without rolling back commits.
 
 The one-shot and interactive paths share the gateway, limiter, state, registry,
 usage collector and economy policy, so they cannot drift on enforcement.
@@ -183,6 +199,10 @@ Compaction is deterministic so repeated requests keep a stable prefix. Modes are
 - `<state dir>/context/`: side files for reversible tool-output compaction and
   `index.jsonl`, a metadata index consumed by `warden context` and the TUI
   `/context` command. The recall MCP is optional and deferred.
+- `<state dir>/review-delivery-failures.json`: explicit `continuation_delivery_failed`
+  records keyed by review id, preserving committed round metadata and
+  `recovery_required: true` when the final continuation outcome cannot be
+  delivered to the agent session.
 - `warden gc` prunes side files/index and top-level engine sessions older
   than a cutoff (via the engine CLI); `doctor` reports context/DB sizes and the
   session count. The TUI transcript is persisted per canonical workdir under
@@ -207,6 +227,13 @@ Compaction is deterministic so repeated requests keep a stable prefix. Modes are
 - Interactive sessions persist per canonical workdir with one active session
   per directory and a per-workdir lock; `--ephemeral` keeps the old
   delete-on-exit behavior. One-shot runs keep the existing GC behavior.
+- Visual change review commits only paths inside the active workdir and only
+  hunks belonging to the current implementation delta. Paths are normalized
+  and rejected with `validation_error` (`details.field: "path"`) when unsafe;
+  ambiguous hunk isolation blocks the commit without whole-file fallback. The
+  review screen exposes only the diagram/unrepresented list, diff, optional
+  comment, error (when present) and one Commit action; no cancel button or
+  post-commit push/publish flow exists in Warden.
 
 ## Distribution
 
@@ -226,7 +253,15 @@ Compaction is deterministic so repeated requests keep a stable prefix. Modes are
 - UI tests for splash/logo, event lifecycles, tool cards and formatting.
 - Hermetic integration tests with a fake OpenAI-compatible provider, run
   against the real engine binary when available (`OPENCODE_BIN` or `opencode` in
-  PATH). They cover both the one-shot path and the serve/SSE session path.
+  PATH). They cover both the one-shot path and the serve/SSE session path,
+  including the real `review_changes` plugin/form/commit/continuation flow.
+- Real-git review tests cover round splitting, file classification, diagram
+  precedence/fallback, binary/rename/deletion diffs, unrelated staged/unstaged
+  preservation, overlapping-edit `hunk_isolation_failed`, commit retry, stale
+  detection, cancellation and `continuation_delivery_failed` persistence.
+  The timeboxed tree-sitter spike found its Go bindings require CGO, which is
+  incompatible with the `CGO_ENABLED=0` build; the deterministic provider stays
+  behind `review.DiagramProvider` with the agent fallback active.
 - PTY smoke tests for the full-screen interface.
 - `engine-contract.yml` downloads the pinned engine 2.5.1 and runs the same
   integration tests against it. The Docker image and packages bundle 2.5.1;
