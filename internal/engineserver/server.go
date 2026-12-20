@@ -417,6 +417,29 @@ func (s *Server) SessionStatus(ctx context.Context, sessionID string) (SessionSt
 	return state, nil
 }
 
+// SessionExists reports whether the engine still has the session.
+func (s *Server) SessionExists(ctx context.Context, sessionID string) (bool, error) {
+	var out struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := s.do(ctx, http.MethodGet, "/api/session/"+url.PathEscape(sessionID), nil, &out); err != nil {
+		var se *apiStatusError
+		if errors.As(err, &se) && se.status == http.StatusNotFound {
+			return false, nil
+		}
+		return false, err
+	}
+	return out.Data.ID != "", nil
+}
+
+// CompactSession requests native compaction of the session context.
+func (s *Server) CompactSession(ctx context.Context, sessionID string) error {
+	body := map[string]any{"id": engine.NewMessageID()}
+	return s.do(ctx, http.MethodPost, "/api/session/"+url.PathEscape(sessionID)+"/compact", body, nil)
+}
+
 // CreateSession creates a top-level session and returns its id.
 func (s *Server) CreateSession(ctx context.Context, title string) (string, error) {
 	var out struct {

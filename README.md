@@ -56,8 +56,8 @@ the user.
     `--api-key`, still routed through the gateway.
 14. An optional full-screen interactive interface (`tui`) with a session
     budget, multi-line prompt and live consumption panel. One-shot `run`/
-    `agents` remain stateless and unchanged; interactive sessions are
-    ephemeral by default.
+    `agents` remain stateless and unchanged; interactive sessions persist per
+    canonical workdir and resume where they stopped, unless `--ephemeral`.
 15. Native proxy-side input compaction: ANSI stripping, lossless JSON
     minification, command-aware tool-output summaries and reversible side
     files, with compression metrics in reports and the TUI.
@@ -103,6 +103,11 @@ the user.
     default to `open` (all tools run without confirmation) with a visible
     header/sidebar indicator and `Ctrl+G` / `/permissions open|guarded`
     toggle; `guarded` opts into formal Confirm/Deny panels and the allowlist.
+28. Interactive sessions are persisted per canonical project directory: one
+    active session per workdir, local full transcript + session config storage,
+    graceful exit compaction, automatic resume on reopen, explicit CLI
+    overrides and `--ephemeral` isolation. `/new` replaces the session and
+    `/workdir` rekeys it while refusing collisions.
 
 ## Project docs
 
@@ -122,9 +127,9 @@ the user.
 Download `Warden-<version>-x86_64.AppImage` from the GitHub release, then:
 
 ```bash
-chmod +x Warden-0.22.0-x86_64.AppImage
+chmod +x Warden-0.23.0-x86_64.AppImage
 mkdir -p ~/.local/bin
-mv Warden-0.22.0-x86_64.AppImage ~/.local/bin/warden
+mv Warden-0.23.0-x86_64.AppImage ~/.local/bin/warden
 
 warden tui -m deepseek-flash --budget 2.00
 warden run -m deepseek-flash "Fix the failing tests"
@@ -146,8 +151,8 @@ and use `bin/warden`); it has no FUSE dependency.
 The GitHub release also carries an RPM (same payload as the tarball):
 
 ```bash
-curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.22.0/warden-0.22.0-0.x86_64.rpm
-sudo zypper --no-gpg-checks install ./warden-0.22.0-0.x86_64.rpm
+curl -LO https://github.com/esdras-schonevald/open-warden/releases/download/v0.23.0/warden-0.23.0-0.x86_64.rpm
+sudo zypper --no-gpg-checks install ./warden-0.23.0-0.x86_64.rpm
 warden tui -m deepseek-flash --budget 2.00
 ```
 
@@ -167,8 +172,8 @@ The OBS recipe repackages the portable tarball; OBS signs the RPM.
 For a local repository (no OBS account), build the RPM and run the helper:
 
 ```bash
-./packaging/build-rpm.sh 0.22.0 2.5.1
-./packaging/local-repo.sh 0.22.0
+./packaging/build-rpm.sh 0.23.0 2.5.1
+./packaging/local-repo.sh 0.23.0
 sudo cp dist/repo/warden-local.repo /etc/zypp/repos.d/
 sudo zypper refresh
 sudo zypper install warden
@@ -515,8 +520,12 @@ description: Use when about to edit Go code, before changing files.
   budget applies there. `Esc` interrupts the current turn.
 - **Updates**: the header shows `↑ vX.Y.Z` when a newer release exists; `/update`
   downloads and installs it through the detected package format.
-- **Ephemeral by default**: the engine session is deleted on exit. Use
-  `--keep-session` to keep it.
+- **Project sessions**: one persistent session per canonical workdir. Opening
+  the TUI in the same directory restores the transcript, model, agent mode,
+  budget and permission mode, and continues the same engine session. Graceful
+  exits compact the session first; `/new` replaces it without compaction and
+  `--ephemeral` runs an isolated session that is deleted on exit. A second TUI
+  opened in a directory already in use runs ephemeral with a notice.
 - **ASCII logo** and the warden version. Hide the logo with `--no-logo`.
 - **Code Mode on by default** (`full`); disable with `--no-codemode` or
   `--codemode off`.
@@ -883,8 +892,10 @@ warden gc --older-than 30d --no-sessions
 older than the cutoff through the engine CLI. Use `--no-context` or
 `--no-sessions` to scope it, and `--json` for machine output. `warden
 doctor` reports the context store size/file count, the engine DB size and the
-session count. The TUI keeps its transcript in memory and bounds it between
-turns; interactive engine sessions are deleted on exit by default.
+session count. The TUI keeps its in-memory transcript bounded between turns
+and persists the complete transcript/config per project under the warden state
+directory; graceful exits compact the engine session, while `--ephemeral`
+deletes its isolated session on exit.
 
 The output cap is **independent of the mode**: `economy.max_output_tokens`
 defaults to **32768**, and an explicit `0` disables the cap. The

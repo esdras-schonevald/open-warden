@@ -39,9 +39,12 @@ type Options struct {
 	// AgentMode selects the engine's primary agent in interactive sessions:
 	// "agent" (default, edits allowed) or "plan" (edits denied).
 	AgentMode string
-	// KeepSession keeps the engine session after an interactive session ends.
+	// KeepSession is deprecated; interactive sessions persist by default now.
 	// One-shot runs ignore it.
 	KeepSession bool
+	// Ephemeral disables interactive persistence and deletes the engine session
+	// on exit (used by --ephemeral and by a second instance in the same dir).
+	Ephemeral bool
 	// AllowedPaths lists extra files or directories supplied by the caller
 	// that interactive sessions may access without asking.
 	AllowedPaths []string

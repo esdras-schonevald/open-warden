@@ -1,13 +1,38 @@
 # Project state
 
-Last updated: 2026-12-19 (0.22.0 open-by-default TUI permissions toggle).
+Last updated: 2026-12-20 (0.23.0 persistent project sessions).
 
 ## Current version
 
-`0.22.0` (tagged `v0.22.0`; the 0.13.0 external-integration evaluation remains a
+`0.23.0` (tagged `v0.23.0`; the 0.13.0 external-integration evaluation remains a
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### 0.23.0 — persistent per-directory TUI sessions
+
+- Interactive sessions are keyed by canonical workdir with one active session
+  per directory. Warden stores a local versioned transcript and session config
+  record (model, agent mode, budget, permission mode) plus a per-directory
+  exclusive lock under `<state dir>/sessions/`.
+- Graceful TUI exits interrupt an active turn with a bounded wait, compact the
+  session through `POST /api/session/:id/compact`, persist the full local
+  transcript/config, and keep the engine session instead of deleting it.
+  Compaction or interrupt failures save the uncompacted state and never block
+  exit.
+- Reopening the TUI in the same directory restores the transcript/config and
+  reattaches to the engine session id without creating a new session. Explicit
+  `-m`, `-b` and `--permissions` flags override and update stored settings;
+  config defaults only seed new sessions. Explicit `--agent-mode` is not added
+  (agent mode is restored and changed in the TUI).
+- `/new` interrupts, deletes the old engine session and removes its record
+  without compaction. `/workdir` rekeys the active record and refuses a target
+  that already has a persisted session. `--ephemeral` and a second instance
+  blocked by the per-directory lock run isolated without reading or writing
+  persistent state. A missing engine session produces a notice and a clean new
+  session.
+- One-shot `run`/`agents` remain unchanged. `--keep-session` is accepted as a
+  deprecated no-op because persistence is now the TUI default.
 
 ### 0.22.0 — open-by-default TUI permissions with visible toggle
 
@@ -468,6 +493,10 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- 0.23.0: native Go BDD scenarios for per-workdir session store/locking,
+  transcript/config round-trip and precedence, ephemeral/locked isolation,
+  /new and /workdir collision, real-engine compact/resume and ephemeral
+  deletion.
 - 0.22.0: open/guarded permission mode defaults, config/state propagation,
   TUI `/permissions` and `Ctrl+G` toggles, and guarded-mode allowlist tests.
 - 0.21.0: TUI question click hit-testing and keyboard confirmation/selection
@@ -516,7 +545,8 @@ bump for this decision.
 - Retention is manual (`gc`); there is no background scheduler. The recall MCP
   is optional and not implemented.
 - `run` still leaves engine sessions in the engine database until `gc` runs;
-  interactive sessions are deleted on exit.
+  persistent interactive sessions stay on disk until `/new`, `--ephemeral`, or
+  `gc`, while `--ephemeral` sessions are deleted on exit.
 - Image generation requires an image model (`--image-model` / `image_model`);
   it is off by default. The TUI shows the image count and cost but does not
   render images inline. The SiliconFlow image endpoint is not exercised by the
