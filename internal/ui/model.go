@@ -165,6 +165,11 @@ type Model struct {
 	interactionBaseY     int
 	permissionMode       string
 
+	reviewCommitting  bool
+	reviewError       string
+	reviewScroll      int
+	reviewPendingForm string
+
 	session    *warden.Session
 	store      *state.SessionStore
 	persistent bool
@@ -342,6 +347,26 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 	case tea.MouseMsg:
+		if m.reviewActive() {
+			if msg.Action == tea.MouseActionPress {
+				switch msg.Button {
+				case tea.MouseButtonWheelUp:
+					m.scrollReview(-3)
+					return m, nil
+				case tea.MouseButtonWheelDown:
+					m.scrollReview(3)
+					return m, nil
+				}
+			}
+			leftClick := (msg.Action == tea.MouseActionPress || msg.Action == tea.MouseActionRelease) &&
+				(msg.Button == tea.MouseButtonLeft || (msg.Action == tea.MouseActionRelease && msg.Button == tea.MouseButtonNone))
+			if leftClick {
+				if cmd, ok := m.handleInteractionClick(msg.X, msg.Y); ok {
+					return m, cmd
+				}
+			}
+			return m, nil
+		}
 		leftClick := (msg.Action == tea.MouseActionPress || msg.Action == tea.MouseActionRelease) &&
 			(msg.Button == tea.MouseButtonLeft || (msg.Action == tea.MouseActionRelease && msg.Button == tea.MouseButtonNone))
 		if leftClick {
@@ -409,6 +434,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.addError("interrupt: " + msg.err.Error())
 		}
+		return m, nil
+	case reviewCommitMsg:
+		m.handleReviewCommitResult(msg)
 		return m, nil
 	case commandDoneMsg:
 		if msg.err != nil {
@@ -551,6 +579,40 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.reviewActive() {
+		switch msg.String() {
+		case "enter":
+			return m, m.startReviewCommit()
+		case "up", "k", "shift+up":
+			m.scrollReview(-1)
+			return m, nil
+		case "down", "j", "shift+down":
+			m.scrollReview(1)
+			return m, nil
+		case "pgup":
+			m.scrollReview(-max(1, m.reviewVisibleHeight()-1))
+			return m, nil
+		case "pgdown":
+			m.scrollReview(max(1, m.reviewVisibleHeight()-1))
+			return m, nil
+		case "home":
+			m.scrollReview(-1 << 30)
+			return m, nil
+		case "end":
+			m.scrollReview(1 << 30)
+			return m, nil
+		case "esc":
+			if m.session != nil {
+				m.status = "interrupting"
+				return m, m.interruptCmd()
+			}
+			return m, nil
+		case "ctrl+c", "f2":
+			// Fall through to the global key handling below.
+		default:
+			return m, nil
+		}
+	}
 	if m.interaction != nil {
 		key := msg.String()
 		switch m.interaction.Kind {

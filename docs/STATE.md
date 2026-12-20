@@ -1,6 +1,6 @@
 # Project state
 
-Last updated: 2026-12-20 (0.23.0 persistent project sessions).
+Last updated: 2026-12-20 (visual change review implementation; 0.23.0 remains the current released version).
 
 ## Current version
 
@@ -8,6 +8,51 @@ Last updated: 2026-12-20 (0.23.0 persistent project sessions).
 docs-only decision without its own version bump).
 
 ## Delivered
+
+### Unreleased — visual change review
+
+- Added the TUI-only `review_changes` interactive tool and full-screen local
+  review mode. One turn can present multiple rounds of at most five code files
+  (sorted lexicographically); non-code files do not consume slots and attach to
+  round one. Only current-implementation files/hunks from the turn-start git
+  baseline are reviewed and committed. The screen contains only the diagram
+  area (OO class boxes/edges with applicable languages and new-class details,
+  related existing classes muted name-only, compact unrepresented-files list),
+  a zero-context diff of modified code files (new files excluded, red `-` /
+  green `+`, two columns at >=100 columns and paired single column below,
+  binary/rename/deletion handling, no silent clipping), the optional agent
+  comment, and one clickable/Enter `Commit` button. No other buttons are shown;
+  `Esc`/session interrupt cancels without granting continuation.
+- Commit isolation uses a temporary git index and a baseline-to-worktree patch
+  applied with three-way isolation to HEAD, then commits only that round and
+  updates the real index only for committed paths. Unrelated staged/unstaged
+  work and same-file pre-existing edits are preserved; ambiguous overlap blocks
+  with `hunk_isolation_failed` and no partial/whole-file fallback. Stale
+  worktree/index/HEAD state returns `review_stale`; git/hook failures return
+  `commit_failed` while keeping the screen open for retry. Multi-round messages
+  use `<commit_message> (round i/n)`.
+- Continuation permission is returned only as the successful final
+  `review_changes` result with `continue: true`. If the final outcome cannot be
+  delivered after all rounds commit, Warden preserves the commits and records
+  an explicit `continuation_delivery_failed` envelope (`continue: false`,
+  `review_id`, `all_rounds_committed: true`, `commits`, `recovery_required:
+  true`) in `<state dir>/review-delivery-failures.json`, emits a recovery
+  notice, and never rolls back or duplicates commits. Earlier committed rounds
+  also remain committed on cancellation or later errors.
+- Diagram generation stays behind `internal/review.DiagramProvider` with a
+  non-blocking failure notice and agent-supplied diagram fallback. The
+  timeboxed tree-sitter spike found `go-sitter-forest`/`go-tree-sitter-bare`
+  require CGO (`import "C"`), incompatible with the current `CGO_ENABLED=0`
+  build, so no deterministic provider is shipped yet; provider scope remains
+  the round's changed (created/modified) code files with invalid/unsupported
+  output falling back as contracted.
+- Input validation and errors follow the approved contract: `validation_error`,
+  `unsupported_mode`, `not_a_git_repository`, `no_changes`,
+  `review_in_progress`, `review_stale`, `hunk_isolation_failed`,
+  `commit_failed`, `review_cancelled`, `continuation_delivery_failed`; unsafe
+  changed paths map to `validation_error` with `details.field=path`. The new
+  interactive plugin tool is permissive at the engine schema boundary so Warden
+  can return the structured validation envelope for malformed arguments.
 
 ### 0.23.0 — persistent per-directory TUI sessions
 
@@ -493,6 +538,21 @@ bump for this decision.
 - MCP: config validation, warden-to-engine mapping (local/remote, env expansion,
   enabled, code_mode default/override, extra) and engine config injection tests.
   No live third-party MCP server is exercised in the hermetic suite.
+- Visual change review (unreleased): review-package unit and real-git tests
+  for input/path validation, classification, lexicographic round split,
+  non-code placement, diagram provider precedence/agent fallback/failure,
+  binary/rename/deletion diffs, multi-round messages/outcomes, workdir subdir
+  filtering, commit retry, stale detection, cancellation, unrelated staged/
+  unstaged preservation, overlapping-edit `hunk_isolation_failed`, and
+  `continuation_delivery_failed` envelope/persistence; TUI review rendering
+  tests for boxes/edges, muted existing classes, unrepresented list, two/single
+  column diffs, binary/rename/deletion, optional comment, one Commit button,
+  click/Enter idempotency, commit-failure retry screen, round advancement,
+  scrolling, Esc interrupt and terminal error surfacing; Warden fake-server
+  tests for form replies, continuation delivery failure recovery, retry, cancel
+  preserving committed rounds and error envelopes; real-engine
+  `TestSessionIntegrationReviewChanges` covering plugin execution, diagram
+  fallback, commit and agent continuation.
 - 0.23.0: native Go BDD scenarios for per-workdir session store/locking,
   transcript/config round-trip and precedence, ephemeral/locked isolation,
   /new and /workdir collision, real-engine compact/resume and ephemeral
@@ -530,6 +590,15 @@ bump for this decision.
 
 ## Known limitations
 
+- Visual change review has no deterministic diagram provider yet; the
+  provider interface and fallback path are in place, but the CGO requirement
+  of the evaluated Go tree-sitter bindings blocks shipping one under the
+  current static `CGO_ENABLED=0` build. Agent-supplied diagrams and explicit
+  failure notices remain the fallback.
+- A `continuation_delivery_failed` state is persisted for recovery and surfaced
+  in the TUI/events, but Warden does not automatically resume the agent or roll
+  back committed rounds; recovery is explicit.
+
 - The first free-tier limit occurrence still requires the provider response to
   learn its cooldown; after that the persisted `blocked_until` lets the limiter
   skip the model proactively until the window reopens.
@@ -558,7 +627,8 @@ bump for this decision.
 
 ## Next
 
-Publish the OBS `home:` repository for `warden` so
+Ship the visual change review delivery (commit/PR/release per Gitflow and
+user confirmation), then publish the OBS `home:` repository for `warden` so
 `sudo zypper install warden` works by name (requires an OBS account/credentials);
 the RPM and recipe are already built. It takes the next free tag when it ships. Then revisit an optional external
 Headroom/ContextMode passthrough using the by-tool data. There is no stable 1.0

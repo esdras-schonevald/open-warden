@@ -17,6 +17,7 @@ import (
 	"github.com/esdras-schonevald/open-warden/internal/limiter"
 	"github.com/esdras-schonevald/open-warden/internal/registry"
 	"github.com/esdras-schonevald/open-warden/internal/report"
+	"github.com/esdras-schonevald/open-warden/internal/review"
 	"github.com/esdras-schonevald/open-warden/internal/usage"
 )
 
@@ -83,6 +84,9 @@ type Interaction struct {
 	Resources        []string
 	Save             []string
 	EnginePermission bool
+
+	// Review-only fields.
+	Review *review.RoundView
 }
 
 // SessionEvent is a UI-facing event from an interactive session. Engine
@@ -179,6 +183,16 @@ type Session struct {
 	terminalSeq    int
 	closed         bool
 	wg             sync.WaitGroup
+
+	reviewMu            sync.Mutex
+	reviewCommitMu      sync.Mutex
+	reviewBase          review.Baseline
+	reviewBaselineSet   bool
+	reviewActive        *review.Review
+	reviewFormID        string
+	reviewFormSessionID string
+	reviewProvider      review.DiagramProvider
+	reviewSeq           uint64
 }
 
 // ErrSessionNotFound reports that a resumed session no longer exists in the engine.
@@ -552,6 +566,7 @@ func (s *Session) Send(ctx context.Context, text string) error {
 	s.turnStarted = time.Now().UnixMilli()
 	s.awaitingStart = true
 	s.mu.Unlock()
+	s.captureTurnBaseline(ctx, true)
 	if err := s.server.Prompt(ctx, s.ID, prompt, msgID); err != nil {
 		s.mu.Lock()
 		s.status = "error"
@@ -631,6 +646,7 @@ func (s *Session) retryNext(ctx context.Context, reason engine.ErrClass) error {
 	s.awaitingStart = true
 	s.mu.Unlock()
 	s.addFallback(current, next, string(reason), "main")
+	s.captureTurnBaseline(ctx, false)
 	if err := s.server.Prompt(ctx, s.ID, prompt, msgID); err != nil {
 		s.mu.Lock()
 		s.status = "error"
@@ -721,8 +737,9 @@ func (s *Session) blockModel(model string, class engine.ErrClass, retryAfterMs i
 	}
 }
 
-// Interrupt stops the current execution.
+// Interrupt stops the current execution and cancels any pending review.
 func (s *Session) Interrupt(ctx context.Context) error {
+	s.cancelActiveReview(ctx, "interrupt")
 	if err := s.server.Interrupt(ctx, s.ID); err != nil {
 		return err
 	}
@@ -1021,6 +1038,7 @@ func (s *Session) Close() error {
 	id := s.ID
 	s.mu.Unlock()
 
+	s.cancelActiveReview(context.Background(), "session closed")
 	if s.evCancel != nil {
 		s.evCancel()
 	}
@@ -1490,6 +1508,7 @@ func (s *Session) handle(ev engineserver.Event) {
 			ID string `json:"id"`
 		}
 		_ = json.Unmarshal(ev.Data, &d)
+		s.cancelReviewStateOnly(d.ID)
 		s.emit(SessionEvent{Kind: EventInteractionResolved, FormID: d.ID, Text: "cancelled"})
 	case "session.compaction.started", "session.compaction.ended":
 		s.emit(SessionEvent{Kind: EventNotice, Text: "context compaction " + strings.TrimPrefix(ev.Type, "session.compaction.")})
@@ -1621,6 +1640,10 @@ func (s *Session) handleFormCreated(raw json.RawMessage) {
 		return
 	}
 	kind, _ := d.Form.Metadata["kind"].(string)
+	if kind == "review_changes" {
+		s.handleReviewFormCreated(d.Form.ID, d.Form.SessionID, d.Form.Metadata)
+		return
+	}
 	if kind != "question" && kind != "confirm" && kind != "permission" {
 		return
 	}
